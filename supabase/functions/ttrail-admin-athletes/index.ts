@@ -18,6 +18,16 @@ Deno.serve(async(req)=>{
  if(error)throw error;
  return reply({athletes:data});
  }
+ if(p.action==='invite'){
+ const {data:target,error:targetError}=await db.from('ttrail_athletes').select('id').eq('id',p.id).single();
+ if(targetError||!target)return reply({error:'Atleta no encontrado'},404);
+ const {data:{user:recipient},error:lookupError}=await db.auth.admin.getUserById(target.id);
+ if(lookupError||!recipient?.email)return reply({error:'Cuenta sin email'},400);
+ const mail=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_ANON_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {error}=await mail.auth.signInWithOtp({email:recipient.email,options:{shouldCreateUser:false}});
+ if(error)return reply({error:'No se pudo enviar el código. Revisa el servicio de correo y sus límites.'},429);
+ return reply({ok:true,message:'Código solicitado por correo. El atleta puede introducirlo en la web.'});
+ }
  if(p.action!=='create'&&p.action!=='edit')return reply({error:'Acción inválida'},400);
  const name=typeof p.display_name==='string'?p.display_name.trim():'';
  if(name.length<2||name.length>120||!['H','M'].includes(p.sex)||!['XS','S','M'].includes(p.season_size)||typeof p.tcenter_enabled!=='boolean')return reply({error:'Datos inválidos'},400);
