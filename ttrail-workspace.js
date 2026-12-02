@@ -70,6 +70,7 @@ async function loadReviews(){
   const div=document.createElement('div');div.style='padding:12px 0;border-bottom:1px solid #ddd';
   const span=document.createElement('span');span.textContent=(names.get(r.athlete_id)||'Atleta')+' · '+r.detail+' ';div.append(span);
   if(r.evidence_url&&/^https:\/\//i.test(r.evidence_url)){const a=document.createElement('a');a.href=r.evidence_url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Evidencia';div.append(a);}
+  window.ttrailEvidenceButton(div,r.evidence_url);
   for(const [title,status] of [['Aprobar','approved'],['Rechazar','rejected']]){
    const btn=document.createElement('button');btn.textContent=title;btn.className='btn '+(status==='approved'?'red':'light');btn.style.margin='4px';
    btn.onclick=async()=>{btn.disabled=true;const {data,error}=await sb.from(r.table).update({status,reviewed_by:state.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id).eq('status','pending').select('id');if(error||!data?.length){msg(error?.message||'No se ha actualizado el registro.',true);btn.disabled=false;return;}msg('Registro '+(status==='approved'?'aprobado':'rechazado'));await Promise.all([loadReviews(),loadChallengeRanking(),loadOwn()]);};
@@ -95,9 +96,10 @@ async function loadChallengeRanking(){
 }
 async function submit(form,tableName,payload,after){
  const btn=form.querySelector('button[type=submit]');btn.disabled=true;
- const {error}=await sb.from(tableName).insert(payload);
- btn.disabled=false;if(error)return msg(error.message,true);
+ try{const file=form.elements.namedItem('evidence_file')?.files[0];if(file&&payload.evidence_url)throw Error('Adjunta un archivo o un enlace, no ambos.');if(file)payload.evidence_url=await window.ttrailUploadEvidence(file,state.user.id);
+ const {error}=await sb.from(tableName).insert(payload);if(error)throw error;
  form.reset();msg('Guardado correctamente.');if(after)await after();
+ }catch(e){msg(e.message,true)}finally{btn.disabled=false;}
 }
 el('t27NewAthlete').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target, email=f.elements.namedItem('email').value.trim().toLowerCase();
