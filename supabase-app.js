@@ -6,6 +6,21 @@ const api=window.supabase;
 if(!api){document.getElementById('ttrailAuthStatus').textContent='No se pudo cargar la conexión. Recarga la página.';return;}
 const sb=api.createClient(URL,KEY),$=id=>document.getElementById(id);
 window.ttrailDb=sb;
+window.ttrailUploadEvidence=async(file,userId)=>{
+ if(!file)return null;
+ const ext=file.name.split('.').pop().toLowerCase(),types={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gpx:'application/gpx+xml',fit:'application/octet-stream',tcx:'application/vnd.garmin.tcx+xml'};
+ if(!types[ext]||file.size>10485760||!file.size)throw Error('Archivo no admitido o superior a 10 MB.');
+ const path=userId+'/'+crypto.randomUUID()+'.'+ext;
+ const {error}=await sb.storage.from('ttrail-evidence').upload(path,file,{contentType:types[ext],upsert:false});
+ if(error)throw error;
+ return 'private:'+path;
+};
+window.ttrailEvidenceButton=(parent,value)=>{
+ if(!value?.startsWith('private:'))return;
+ const b=document.createElement('button');b.type='button';b.textContent='Descargar evidencia';b.className='btn light';
+ b.onclick=async()=>{b.disabled=true;try{const {data,error}=await sb.storage.from('ttrail-evidence').download(value.slice(8));if(error)throw error;const url=window.URL.createObjectURL(data),link=document.createElement('a');link.href=url;link.download='evidencia.'+value.split('.').pop();link.click();setTimeout(()=>window.URL.revokeObjectURL(url),1000);}catch(e){alert('No se pudo descargar la evidencia.');}finally{b.disabled=false;}};
+ parent.append(b);
+};
 let current=null,athlete=null;
 const season=2027;
 const notify=(msg)=>{$('ttrailAuthStatus').textContent=msg};
@@ -47,9 +62,13 @@ $('ttrailTcSubmit').onclick=async()=>{
  const kind=$('ttrailTcKind').value,date=$('ttrailTcDate').value;
  if(!date)return notify('Selecciona la fecha.');
  const payload={athlete_id:current.id,kind,activity_date:date,distance_km:$('ttrailTcKm').value?Number($('ttrailTcKm').value):null,elevation_m:$('ttrailTcElevation').value?Number($('ttrailTcElevation').value):null,evidence_url:$('ttrailTcEvidence').value.trim()||null};
+ const button=$('ttrailTcSubmit');button.disabled=true;
+ try{const file=$('ttrailTcFile').files[0];if(file&&payload.evidence_url)throw Error('Adjunta un archivo o un enlace, no ambos.');if(file)payload.evidence_url=await window.ttrailUploadEvidence(file,current.id);
  const {error}=await sb.from('ttrail_tc_entries').insert(payload);
+ if(!error)$('ttrailTcFile').value='';
  notify(error?'No se ha registrado: '+error.message:'Actividad enviada a validación.');
  if(!error)await refresh();
+ }catch(e){notify(e.message)}finally{button.disabled=false;}
 };
 
 const activityNames={TTR:'T-TRAIL',TR:'T-Run',TRK:'Track',ST:'Salida técnica',AE:'Animación',IBKT:'IBK Trail',OP:'Objetivo principal'};
@@ -87,6 +106,7 @@ async function renderQueue(){
   const box=document.createElement('div');box.style='padding:12px 0;border-bottom:1px solid #ddd';
   const info=document.createElement('div');info.textContent=(byId.get(e.athlete_id)||'Atleta')+' · '+e.activity_date+' · '+(activityNames[e.kind]||e.kind)+(e.kind==='TRK'?' · '+(e.distance_km||0)+' km / '+(e.elevation_m||0)+' m+':'');box.append(info);
   if(e.evidence_url&&/^https:\/\//i.test(e.evidence_url)){const a=document.createElement('a');a.href=e.evidence_url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Ver evidencia';box.append(a);}
+  window.ttrailEvidenceButton(box,e.evidence_url);
   for(const [label,status] of [['Aprobar','approved'],['Rechazar','rejected']]){
    const b=document.createElement('button');b.className='btn '+(status==='approved'?'red':'light');b.textContent=label;b.style.margin='6px';
    b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('ttrail_tc_entries').update({status,reviewed_by:current.id,reviewed_at:new Date().toISOString()}).eq('id',e.id).eq('status','pending');notify(error?error.message:'Actividad '+(status==='approved'?'aprobada':'rechazada'));if(!error)await Promise.all([renderQueue(),renderScores()]);else b.disabled=false;};
