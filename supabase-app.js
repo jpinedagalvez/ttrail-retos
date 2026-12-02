@@ -29,11 +29,11 @@ async function refresh(){
  const {data:{user},error}=await sb.auth.getUser();current=error?null:user;athlete=null;window.ttrailIsAdmin=false;
  $('t27Nav').style.display=current?'':'none';$('t27MobileNav').style.display=current?'':'none';
  $('ttrailLogin').hidden=!!current;$('ttrailLogged').hidden=!current;
- if(!current){$('adminp').hidden=true; $('ttrailAnnualScores').textContent='Accede para consultar la clasificación.';$('ttrailMonthlyScores').textContent='Accede para consultar la clasificación.';$('homeGreeting').textContent='Accede con tu email para ver tus posiciones, puntos y participaciones.';$('adminNavBtn')?.style.setProperty('display','none');return;}
+ if(!current){for(const id of ['homeChallenges','homeChallengeRank','homeTcenterRank','homeRetosPoints','homeStreak','homeMedal','homeTcPoints'])$(id).textContent='—';for(const id of ['homeTcStat','homeTcPointsCard','homeTcAction','ttrailTcEntry'])$(id).hidden=true;$('ttrailMyEntries').replaceChildren();$('ttrailReviewQueue').replaceChildren();$('adminp').hidden=true; $('ttrailAnnualScores').textContent='Accede para consultar la clasificación.';$('ttrailMonthlyScores').textContent='Accede para consultar la clasificación.';$('homeGreeting').textContent='Accede con tu email para ver tus posiciones, puntos y participaciones.';$('adminNavBtn')?.style.setProperty('display','none');return;}
  $('ttrailEmailShown').textContent=current.email||'Atleta';
  const p=await sb.from('ttrail_athletes').select('display_name,role,tcenter_enabled').eq('id',current.id).maybeSingle();
  if(p.error){notify('No se pudo leer el perfil: '+p.error.message);return;}
- athlete=p.data;window.ttrailIsAdmin=athlete?.role==='admin';
+ athlete=p.data;for(const id of ['homeTcStat','homeTcPointsCard','homeTcAction'])$(id).hidden=!athlete?.tcenter_enabled;window.ttrailIsAdmin=athlete?.role==='admin';
  $('homeGreeting').textContent=athlete?'Hola, '+athlete.display_name+'. Tu temporada TTRAIL.':'Tu cuenta está activa. Un administrador debe darte de alta como atleta.';
  $('adminNavBtn')?.style.setProperty('display',athlete?.role==='admin'?'':'none');
  $('adminp').hidden=athlete?.role!=='admin';
@@ -43,7 +43,7 @@ async function refresh(){
  if(!athlete)return;
  await Promise.all([renderScores(),athlete.role==='admin'?renderQueue():Promise.resolve()]);
  const res=await sb.from('ttrail_challenge_entries').select('challenge_id').eq('athlete_id',current.id).eq('status','approved');
- if(!res.error)$('homeChallenges').textContent=new Set((res.data||[]).map(x=>x.challenge_id)).size;
+
  const tc=await sb.from('ttrail_tc_entries').select('activity_date,kind,status').eq('athlete_id',current.id).order('activity_date',{ascending:false}).limit(30);
  if(!tc.error)$('ttrailMyEntries').innerHTML=(tc.data||[]).map(x=>'<div style="padding:8px 0;border-bottom:1px solid #eee">'+safe(x.activity_date)+' · '+safe(x.kind)+' · '+safe(x.status)+'</div>').join('')||'Sin actividades registradas';
 }
@@ -83,7 +83,7 @@ async function renderScores(){
  if(annual.error){$('ttrailAnnualScores').textContent=annual.error.message;return;}
  const rows=annual.data||[];
  $('ttrailAnnualScores').innerHTML=rows.length?rows.map((r,i)=>'<div style="padding:10px;border-bottom:1px solid #eee">'+rank(rows,r)+'. '+safe(r.display_name)+' · <b>'+r.points+' puntos</b>'+tie(rows,r)+'</div>').join(''):'Todavía no hay actividades validadas en 2027.';
- const myIndex=rows.findIndex(x=>x.athlete_id===current.id);
+ const myIndex=rows.findIndex(x=>x.athlete_id===current?.id);$('homeTcPoints').textContent=athlete?.tcenter_enabled?(rows[myIndex]?.points||0):'—';
  $('homeTcenterRank').textContent=athlete?.tcenter_enabled&&myIndex>=0?'#'+rank(rows,rows[myIndex]):'—';
  if(monthly.error){$('ttrailMonthlyScores').textContent=monthly.error.message;return;}
  const paint=()=>{
