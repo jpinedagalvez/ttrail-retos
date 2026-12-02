@@ -72,6 +72,9 @@ $('ttrailTcSubmit').onclick=async()=>{
 };
 
 const activityNames={TTR:'T-TRAIL',TR:'T-Run',TRK:'Track',ST:'Salida técnica',AE:'Animación',IBKT:'IBK Trail',OP:'Objetivo principal'};
+window.ttrailRefreshScores=renderScores;
+const rank=(rows,r)=>rows.findIndex(x=>x.points===r.points)+1;
+const tie=(rows,r)=>rows.filter(x=>x.points===r.points).length>1?' · empate pendiente de sorteo':'';
 async function renderScores(){
  const [annual,monthly]=await Promise.all([
   sb.from('ttrail_tc_annual').select('athlete_id,display_name,sex,points').eq('season',season).order('points',{ascending:false}),
@@ -79,9 +82,9 @@ async function renderScores(){
  ]);
  if(annual.error){$('ttrailAnnualScores').textContent=annual.error.message;return;}
  const rows=annual.data||[];
- $('ttrailAnnualScores').innerHTML=rows.length?rows.map((r,i)=>'<div style="padding:10px;border-bottom:1px solid #eee">'+(i+1)+'. '+safe(r.display_name)+' · <b>'+r.points+' puntos</b></div>').join(''):'Todavía no hay actividades validadas en 2027.';
+ $('ttrailAnnualScores').innerHTML=rows.length?rows.map((r,i)=>'<div style="padding:10px;border-bottom:1px solid #eee">'+rank(rows,r)+'. '+safe(r.display_name)+' · <b>'+r.points+' puntos</b>'+tie(rows,r)+'</div>').join(''):'Todavía no hay actividades validadas en 2027.';
  const myIndex=rows.findIndex(x=>x.athlete_id===current.id);
- $('homeTcenterRank').textContent=athlete?.tcenter_enabled&&myIndex>=0?'#'+(myIndex+1):'—';
+ $('homeTcenterRank').textContent=athlete?.tcenter_enabled&&myIndex>=0?'#'+rank(rows,rows[myIndex]):'—';
  if(monthly.error){$('ttrailMonthlyScores').textContent=monthly.error.message;return;}
  const paint=()=>{
   const month=Number($('tcMonth').value),sex=$('ttrailTcSexFilter').value,kind=$('ttrailTcActivityFilter').value;
@@ -90,7 +93,7 @@ async function renderScores(){
    const x=scores.get(r.athlete_id)||{name:r.display_name,points:0};x.points+=r.points;scores.set(r.athlete_id,x);
   });
   const ordered=[...scores.values()].sort((a,b)=>b.points-a.points);
-  $('ttrailMonthlyScores').innerHTML=ordered.length?ordered.map((r,i)=>'<div style="padding:10px;border-bottom:1px solid #eee">'+(i+1)+'. '+safe(r.name)+' · <b>'+r.points+' puntos</b></div>').join(''):'Sin actividades aprobadas con estos filtros.';
+  $('ttrailMonthlyScores').innerHTML=ordered.length?ordered.map((r,i)=>'<div style="padding:10px;border-bottom:1px solid #eee">'+rank(ordered,r)+'. '+safe(r.name)+' · <b>'+r.points+' puntos</b>'+tie(ordered,r)+'</div>').join(''):'Sin actividades aprobadas con estos filtros.';
  };
  ['tcMonth','ttrailTcSexFilter','ttrailTcActivityFilter'].forEach(id=>$(id).onchange=paint);
  paint();
