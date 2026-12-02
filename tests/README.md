@@ -1,32 +1,29 @@
-# Validación en navegador
+# Validación local
 
-Requiere Node.js, Python 3 y Chromium en `/usr/bin/chromium`.
-No hay dependencias de producción que instalar.
-
-Desde la raíz del repositorio, iniciar el servidor:
+Desde la raíz, inicia el servidor en una terminal:
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-En otra terminal:
+En otra terminal, con Node.js y Chromium en `/usr/bin/chromium`:
 
 ```sh
-npm install --prefix /tmp/ttrail-browser-check --cache /tmp/ttrail-npm-cache --no-package-lock --no-audit --no-fund playwright-core
-curl --fail --silent --show-error https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js -o /tmp/ttrail-xlsx.full.min.js
-NODE_PATH=/tmp/ttrail-browser-check/node_modules node tests/browser.cjs
+test_tools=/tmp/ttrail-test-deps
+mkdir -p "$test_tools"
+npm install --prefix "$test_tools" --cache /tmp/ttrail-npm-cache --no-save --no-package-lock --no-audit --no-fund playwright-core@1.65.2 @electric-sql/pglite@0.6.1
+curl -fsS https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js -o "$test_tools/xlsx.full.min.js"
+curl -fsS https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/dist/umd/supabase.min.js -o "$test_tools/supabase.min.js"
+export NODE_PATH="$test_tools/node_modules"
+export TTRAIL_XLSX_PATH="$test_tools/xlsx.full.min.js"
+export TTRAIL_SUPABASE_PATH="$test_tools/supabase.min.js"
+node --test tests/retos-rankings.cjs
+node tests/browser.cjs
+node tests/auth-browser.cjs
 ```
 
-El navegador usa un contexto nuevo, sin alterar los datos del usuario. Comprueba
-los 13 resultados de agosto y los 8 provisionales de octubre, clasificaciones
-por sexo, septiembre sin resultados, perfiles, liga, navegación, migración
-repetible de localStorage conservando altas y marcas locales, administración,
-importación y descarga CSV, anchuras móvil/escritorio y errores JavaScript.
+- **SQL** ejecuta las migraciones sobre tablas sintéticas en PostgreSQL embebido. Verifica los tres resultados de referencia, rachas, empates, paginación, acceso a retos futuros, duplicados, publicación en Madrid, validación de marcas y actividades, separación de roles, evidencias referenciadas y auditoría de sorteos.
+- **Chromium público** verifica 58 resultados históricos, incluidos los nueve de noviembre, clasificación, perfiles, migración repetible de `localStorage`, restricciones sin sesión y navegación móvil y de escritorio.
+- **Chromium autenticado** usa el cliente real de Supabase con respuestas HTTP sintéticas. Verifica la interfaz de OTP, dashboard, atleta inscrito y no inscrito, entrenador, administrador y limpieza al cerrar sesión. Todos los accesos del navegador a Supabase se interceptan. La entrega de correo, las políticas reales y Storage requieren validación en DEV.
 
-La copia de SheetJS descargada con TLS verificado se sirve al navegador mediante
-interceptación de esa URL: permite comprobar la importación incluso cuando
-Chromium no tiene instalada la CA del proxy del entorno. Esta prueba no valida
-la conexión directa del navegador al CDN. La web sigue utilizando el CDN original.
-
-Identidades confirmadas: «Diana» es Diana Freire y «Diana A.S.» es Diana Alonso.
-Conservan sus alias de origen y perfiles separados.
+Los dos escenarios de Chromium sirven localmente las bibliotecas descargadas con TLS verificado. La conectividad directa de Chromium a jsDelivr y Supabase se comprueba por separado en el ensayo de despliegue.
