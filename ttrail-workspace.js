@@ -116,7 +116,7 @@ function seasonScores(athletes,challenges,entries){
 }
 async function loadParticipation(){
  const published=state.challenges.filter(c=>new Date(c.published_at)<=new Date()),ids=published.map(c=>c.id);
- if(!ids.length){el('t27Participation').textContent='Todavía no hay retos publicados.';el('t27AnnualRetos').textContent='Sin resultados.';return;}
+ if(!ids.length){el('t27Participation').textContent='Todavía no hay retos publicados.';el('t27AnnualRetos').textContent='Sin resultados.';for(const id of ['homeChallenges','homeRetosPoints','homeStreak'])el(id).textContent='0';for(const id of ['homeChallengeRank','homeMedal'])el(id).textContent='—';return;}
  const entries=[];
  for(let offset=0;;offset+=500){
  const {data,error}=await sb.from('ttrail_challenge_entries').select('id,athlete_id,challenge_id,mark').eq('status','approved').in('challenge_id',ids).order('id').range(offset,offset+499);
@@ -127,7 +127,7 @@ async function loadParticipation(){
  el('t27Participation').innerHTML=table([...list].sort((a,b)=>b.count-a.count||b.best-a.best).map(x=>'<tr>'+cell(x.a.display_name)+cell(x.count)+cell(x.best)+cell(x.medal)+'</tr>'),['Atleta','Meses con resultado','Mejor racha','Reconocimiento']);
  const eligible=list.filter(x=>x.a.sex&&x.a.season_size);
  el('t27AnnualRetos').innerHTML=table(eligible.map(x=>{const group=eligible.filter(y=>y.a.sex===x.a.sex&&y.a.season_size===x.a.season_size);return '<tr>'+cell(group.findIndex(y=>y.points===x.points)+1)+cell(x.a.display_name)+cell(x.a.sex)+cell(x.a.season_size)+cell(x.count*5)+cell(x.podium)+cell(x.bonus)+cell(x.points)+'</tr>'}),['Puesto categoría','Atleta','Sexo','Talla','Participación','Podios','Constancia','Total']);
- el('homeChallenges').textContent=list.find(x=>x.a.id===state.user?.id)?.count||0;
+ const own=list.find(x=>x.a.id===state.user?.id);el('homeChallenges').textContent=own?.count||0;el('homeRetosPoints').textContent=own?.points||0;el('homeStreak').textContent=(own?.best||0)+' meses';el('homeMedal').textContent=own?.medal||'—';const category=eligible.filter(x=>x.a.sex===own?.a.sex&&x.a.season_size===own?.a.season_size);el('homeChallengeRank').textContent=own&&category.includes(own)?'#'+(category.findIndex(x=>x.points===own.points)+1):'—';
 }
 async function submit(form,tableName,payload,after){
  const btn=form.querySelector('button[type=submit]');btn.disabled=true;
