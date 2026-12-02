@@ -4,7 +4,7 @@ create or replace function ttrail_internal.tc_registration_deadline(activity_day
 returns timestamptz language sql immutable strict set search_path = ''
 as $$
   -- The deadline includes the full minute 23:59 on the Monday after the week.
-  select (activity_day - (extract(isodow from activity_day)::int - 1) + 7)::timestamp
+  select (activity_day - (extract(isodow from activity_day)::int - 1) + 8)::timestamp
          at time zone 'Europe/Madrid'
 $$;
 
