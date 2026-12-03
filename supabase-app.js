@@ -75,7 +75,7 @@ $('ttrailSendOtp').onclick=async()=>{
 };
 $('ttrailVerifyOtp').onclick=async()=>{
  const token=$('ttrailOtp').value.trim();
- if(!/^\d{6}$/.test(token))return notify('Introduce los seis dígitos del código.');
+ if(!/^\d{6,10}$/.test(token))return notify('Introduce el código numérico completo recibido por correo.');
  const {error}=await sb.auth.verifyOtp({email:$('ttrailEmail').value.trim(),token,type:'email'});
  notify(error?error.message:'Sesión iniciada.');if(!error)await refresh();
 };
