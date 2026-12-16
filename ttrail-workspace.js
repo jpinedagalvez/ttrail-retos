@@ -18,7 +18,74 @@ const months=['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agost
 const kindNames={TTR:'Clase T-TRAIL',TR:'Clase T-Run',TRK:'Track semanal',ST:'Salida técnica',AE:'Animación',IBKT:'Iberika Trail',OP:'Objetivo principal'};
 function table(rows,headers){if(!rows.length)return '<p class="muted">Sin registros.</p>';return '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>'+headers.map(h=>'<th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'}
 const cell=x=>'<td style="padding:8px;border-bottom:1px solid #eee">'+esc(x)+'</td>';
+let dashboardVersion=0;
+const dashboard=el('dashboardData'),updated=el('dashboardStatus'),refreshDashboard=el('dashboardRefresh');
+function clearDashboard(){
+ dashboardVersion++;
+ dashboard.replaceChildren();
+ updated.textContent='';
+ refreshDashboard.disabled=false;
+}
+async function loadDashboard(){
+ if(state.profile?.role!=='admin'||!state.user||!root.classList.contains('active'))return;
+ const version=++dashboardVersion;
+ refreshDashboard.disabled=true;
+ updated.textContent='Actualizando…';
+ try{
+  const {data:d,error}=await sb.rpc('ttrail_admin_dashboard_2027',{});
+  if(version!==dashboardVersion)return;
+  if(error||!Array.isArray(d?.months)||d.months.length!==12)throw Error();
+  const live=d.months.filter(m=>m.state==='live');
+  const sum=key=>live.reduce((total,m)=>total+m[key],0);
+  const max=Math.max(1,...live.map(m=>m.participants));
+  const kpi=(title,n,detail)=>'<div class="dashKpi"><span>'+title+'</span><strong>'+esc(n)+'</strong><small>'+esc(detail)+'</small></div>';
+  const chart=d.months.map(m=>{
+   const name=months[m.month],active=m.state==='live';
+   const label=active?m.participants+' participantes':m.state==='missing'?'Sin configurar':'Programado';
+   const height=active?Math.round(m.participants/max*100):0;
+   return '<div class="dashMonth" title="'+name+' · '+esc(label)+'" aria-label="'+name+' · '+esc(label)+'">'+
+    '<b>'+(active?esc(m.participants):m.state==='missing'?'?':'—')+'</b><div class="dashTrack"><div style="height:'+height+'%"></div></div><span>'+name.slice(0,3)+'</span></div>';
+  }).join('');
+  const pending=sum('pending');
+  const countLabel=(n,one,many)=>esc(n)+' '+(n===1?one:many);
+  const detail=live.length?table(live.map(m=>'<tr>'+[months[m.month],m.participants,m.newcomers,m.participants-m.newcomers,m.pending,m.rejected,m.corrections].map(cell).join('')+'</tr>'),
+   ['Mes','Participantes','Primera vez','Repiten','Pendientes','Rechazadas','Correcciones']):'';
+  dashboard.innerHTML='<div class="dashGrid">'+
+   kpi('Perfiles registrados',d.profiles,d.recent+(d.recent===1?' alta':' altas')+' en 7 días · todos los roles')+
+   kpi('Censo por activar',d.unused,'Correos sin perfil')+
+   kpi('Participantes únicos',d.participants,'Con marca aprobada en 2027')+
+   kpi('Marcas aprobadas',d.approved,live.length+' de 12 retos publicados')+
+   '</div><div class="dashActions">'+
+   '<button type="button" data-jump="atletas">'+countLabel(d.requests,'solicitud de alta pendiente','solicitudes de alta pendientes')+' →</button>'+
+   '<button type="button" data-jump="tc">'+countLabel(pending,'marca pendiente','marcas pendientes')+' →</button>'+
+   '<button type="button" data-jump="retos">'+countLabel(sum('corrections'),'corrección','correcciones')+' →</button>'+
+   '<span>'+countLabel(sum('rejected'),'marca rechazada','marcas rechazadas')+'</span></div>'+
+   '<details id="dashTrend"'+(el('dashTrend')?.open?' open':'')+'><summary>Participación mensual · 2027</summary>'+
+   '<div class="dashChart">'+chart+'</div><p class="muted">'+(live.length?'Primera vez indica el primer resultado aprobado del atleta en la temporada.':'La evolución aparecerá al publicarse el primer reto.')+
+   ' Un guion indica un reto programado.'+(d.months.some(m=>m.state==='missing')?' El signo ? indica un mes sin configurar.':'')+'</p>'+detail+'</details>';
+  const captions=dashboard.querySelectorAll('#dashTrend th');
+  for(const td of dashboard.querySelectorAll('#dashTrend td'))td.dataset.caption=captions[td.cellIndex].textContent;
+  updated.textContent='Actualizado a las '+new Date(d.as_of).toLocaleTimeString('es-ES',{timeZone:'Europe/Madrid'})+' · Madrid';
+ }catch{
+  if(version===dashboardVersion){
+   dashboard.replaceChildren();
+   updated.textContent='No se pudo cargar el resumen. Pulsa Actualizar para reintentar.';
+  }
+ }finally{if(version===dashboardVersion)refreshDashboard.disabled=false;}
+}
+refreshDashboard.onclick=loadDashboard;
+dashboard.onclick=e=>{
+ const tab=e.target.closest('[data-jump]')?.dataset.jump;
+ if(!tab)return;
+ document.querySelector('[data-admin-tab="'+tab+'"]').click();
+ if(tab==='retos')el('t27HistoryLoad').click();
+ if(tab==='tc')loadReviews();
+ const target=el({atletas:'requestsRefresh',tc:'t27Reviews',retos:'t27HistoryLoad'}[tab]);
+ target.scrollIntoView({block:'center'});
+};
+window.ttrailDashboardRefresh=loadDashboard;
 async function load(){
+ clearDashboard();
  const version=++loadVersion;
  const {data:{user}}=await sb.auth.getUser();
  if(version!==loadVersion)return;
@@ -39,6 +106,7 @@ async function load(){
  const {data:profile}=await sb.from('ttrail_athletes').select('id,role,tcenter_enabled').eq('id',user.id).maybeSingle();
  if(version!==loadVersion)return;
  state.profile=profile;
+ if(profile?.role==='admin')loadDashboard();
  const tcAccess=!!(profile?.tcenter_enabled||['admin','coach'].includes(profile?.role));
  root.hidden=profile?.role!=='admin';
  el('t27ProfilePanel').hidden=!profile;
@@ -150,7 +218,7 @@ async function loadReviews(){
   window.ttrailEvidenceButton(div,r.evidence_url);
   for(const [title,status] of [['Aprobar','approved'],['Rechazar','rejected']]){
    const btn=document.createElement('button');btn.textContent=title;btn.className='btn '+(status==='approved'?'red':'light');btn.style.margin='4px';
-   btn.onclick=async()=>{btn.disabled=true;const {data,error}=await sb.from(r.table).update({status,reviewed_by:state.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id).eq('status','pending').select('id');if(error||!data?.length){msg(error?.message||'No se ha actualizado el registro.',true);btn.disabled=false;return;}msg('Registro '+(status==='approved'?'aprobado':'rechazado'));await Promise.all([loadReviews(),loadChallengeRanking(),loadParticipation(),loadOwn(),window.ttrailRefreshScores?.()]);};
+   btn.onclick=async()=>{btn.disabled=true;const {data,error}=await sb.from(r.table).update({status,reviewed_by:state.user.id,reviewed_at:new Date().toISOString()}).eq('id',r.id).eq('status','pending').select('id');if(error||!data?.length){msg(error?.message||'No se ha actualizado el registro.',true);btn.disabled=false;return;}msg('Registro '+(status==='approved'?'aprobado':'rechazado'));await Promise.all([loadReviews(),loadChallengeRanking(),loadParticipation(),loadOwn(),loadDashboard(),window.ttrailRefreshScores?.()]);};
    div.append(btn);
   }
   target.append(div);
@@ -261,7 +329,7 @@ manage.onsubmit=async e=>{
   }
   if(user!==state.user)return;
   msg('Perfil guardado.');
-  await loadAthletes();
+  await Promise.all([loadAthletes(),loadDashboard()]);
  }catch(err){if(user===state.user)msg(err.message,true)}
  finally{button.disabled=false}
 };
@@ -406,7 +474,7 @@ commit.onclick=async()=>{
  resetImport();
  if(error){panel.textContent=error.message;return}
  panel.textContent=data.length===1?'Marca aprobada y registrada.':data.length+' marcas aprobadas y registradas.';
- await Promise.all([loadChallengeRanking(),loadParticipation(),loadOwn(),loadHistory(0)]);
+ await Promise.all([loadChallengeRanking(),loadParticipation(),loadOwn(),loadHistory(0),loadDashboard()]);
 };
 const drawForm=el('t27Draw');
 async function loadDrawAudit(){
