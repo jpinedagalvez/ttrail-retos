@@ -1,0 +1,52 @@
+const {PGlite}=require('@electric-sql/pglite');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+test('Resumen 2027 · acceso, censo, participantes únicos, evolución y correcciones',async t=>{
+ const db=new PGlite();
+ t.after(()=>db.close());
+ await db.exec(`
+ create role anon;create role authenticated;create schema auth;create schema ttrail_internal;
+ create function auth.uid() returns uuid language sql stable as $$ select md5(current_setting('fixture.uid'))::uuid $$;
+ create function ttrail_is_admin() returns boolean language sql stable as $$ select auth.uid()=md5('admin')::uuid $$;
+ create table auth.users(id uuid,email text,email_confirmed_at timestamptz,deleted_at timestamptz);
+ create table ttrail_athletes(id uuid,created_at timestamptz);
+ create table ttrail_challenges(id int,month int,season int,published_at timestamptz);
+ create table ttrail_challenge_entries(challenge_id int,athlete_id uuid,status text);
+ create table ttrail_internal.census(email text);
+ create table ttrail_internal.mark_history(challenge_id int,previous_mark numeric);
+ create table ttrail_internal.enrolments(id uuid,email text,decision text);
+ insert into auth.users select md5(i::text)::uuid,i||'@example.test',now(),null from generate_series(1,4)i;
+ insert into ttrail_athletes values(md5('1')::uuid,now()),(md5('2')::uuid,now()-interval '10 days');
+ insert into ttrail_internal.census values('1@example.test'),('4@example.test');
+ insert into ttrail_internal.enrolments select id,email,'pending' from auth.users where email in ('1@example.test','3@example.test');
+ insert into ttrail_challenges select i,i,2027,now()+interval '1 day' from generate_series(1,12)i;
+ insert into ttrail_challenges values(13,1,2026,now());
+ insert into ttrail_challenge_entries values(1,md5('1')::uuid,'approved'),(2,md5('1')::uuid,'approved'),
+ (2,md5('2')::uuid,'approved'),(1,md5('2')::uuid,'pending'),(1,md5('2')::uuid,'rejected'),
+ (3,md5('3')::uuid,'approved'),(13,md5('4')::uuid,'approved');
+ insert into ttrail_internal.mark_history values(1,null),(1,12),(3,21),(13,42);
+ `);
+ await db.exec(fs.readFileSync(__dirname+'/../supabase/migrations/20261216000300_admin_dashboard.sql','utf8'));
+ const read=async()=> (await db.query('select public.ttrail_admin_dashboard_2027() as report')).rows[0].report;
+ await db.exec("set role anon; set fixture.uid='admin'");
+ await assert.rejects(read(),/permission denied/);
+ await db.exec("set role authenticated; set fixture.uid='athlete'");
+ await assert.rejects(read(),/Acceso denegado/);
+ await db.exec("set fixture.uid='admin'");
+ const before=await read();
+ assert.equal(before.months.length,12);
+ assert.ok(before.months.every(m=>m.state==='scheduled'&&!m.participants&&!m.corrections));
+ assert.equal(before.approved,0);
+ assert.equal(before.unused,1);
+ assert.equal(before.requests,1);
+ assert.equal(before.profiles,2);
+ assert.equal(before.recent,1);
+ await db.exec("reset role;update ttrail_challenges set published_at=now() where id<=2;set role authenticated");
+ const after=await read();
+ assert.equal(after.approved,3);
+ assert.equal(after.participants,2);
+ assert.deepEqual(after.months[0],{month:1,state:'live',participants:1,newcomers:1,pending:1,rejected:1,corrections:1});
+ assert.deepEqual(after.months[1],{month:2,state:'live',participants:2,newcomers:1,pending:0,rejected:0,corrections:0});
+ assert.ok(!JSON.stringify(after).includes('@'));
+});

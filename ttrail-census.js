@@ -74,6 +74,7 @@ save.onclick=async()=>{
   const rows=await rpc('ttrail_admin_census',{p_emails:preview,p_confirm:true});
   if(v!==version)return;
   reset();file.value='';
+  window.ttrailDashboardRefresh?.();
   status.textContent= 'Correos autorizados: '+rows.filter(r=>r.state==='added').length+'. Los perfiles existentes se conservan.';
  }catch(e){if(v===version){reset();status.textContent=e.message;}}
 };
@@ -104,6 +105,7 @@ async function loadRequests(){
       if(v!==requestVersion)return;
       await loadRequests();
       if(approve)await window.ttrailWorkspaceRefresh();
+      else window.ttrailDashboardRefresh?.();
      }catch(e){if(v===requestVersion)requestStatus.textContent=e.message+' Actualiza la lista.';}
     };
     item.append(button);

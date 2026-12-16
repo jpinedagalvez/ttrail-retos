@@ -30,6 +30,11 @@ async function serveFixtures(page, role, enrolled) {
    json = { access_token, refresh_token:'fixture-refresh', token_type:'bearer', expires_in:3600, expires_at:exp, user };
   } else if (pathname === '/auth/v1/user') {
    json = user;
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_dashboard_2027'){
+   assert.equal(role,'admin');
+   json={as_of:'2027-02-05T13:12:00Z',profiles:22,recent:4,unused:324,requests:1,participants:12,approved:20,
+    months:Array.from({length:12},(_,i)=>({month:i+1,state:i<2?'live':'scheduled',participants:[8,12][i]||0,
+     newcomers:[8,4][i]||0,pending:i===0?2:0,rejected:0,corrections:i===1?3:0}))};
   } else if(pathname==='/rest/v1/rpc/ttrail_admin_census'){
    assert.equal(role,'admin');
    const {p_emails,p_confirm}=request.postDataJSON();
@@ -82,6 +87,27 @@ async function serveFixtures(page, role, enrolled) {
 
 async function testImport(page){
  await page.locator('#adminNavBtn').click();
+ await page.locator('.dashKpi').first().waitFor();
+ assert.deepEqual(await page.locator('.dashKpi strong').allTextContents(),['22','324','12','20']);
+ await page.click('#dashTrend summary');
+ assert.equal(await page.locator('.dashMonth').count(),12);
+ assert.equal(await page.locator('#dashTrend tbody tr').count(),2);
+ for(const width of [1280,390,320]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Ancho de administración '+width);
+  if(process.env.TTRAIL_PREVIEW)await page.screenshot({path:'/tmp/board-'+width+'.png'});
+ }
+ await page.setViewportSize({width:1280,height:900});
+ await page.click('#dashboardRefresh');
+ await page.locator('#dashboardRefresh:enabled').waitFor();
+ assert.ok(await page.isVisible('.dashChart'));
+ await page.click('#dashTrend summary');
+ await page.click('[data-jump=atletas]');
+ assert.ok(await page.isVisible('#requestsRefresh'));
+ await page.click('[data-jump=tc]');
+ assert.ok(await page.isVisible('#t27Reviews'));
+ await page.click('[data-jump=retos]');
+ await page.locator('#t27HistoryNext:enabled').waitFor();
  const preview=page.locator('#t27PreviewImport'),commit=page.locator('#t27CommitImport');
  const panel=page.locator('#t27ImportPreview');
  assert.equal(await page.locator('[data-admin-tab]:visible').count(),4);
@@ -289,11 +315,13 @@ async function testImport(page){
    }
    assert.equal(await page.locator('header').evaluate(e=>e.offsetHeight),headerHeight);
    if(role==='admin')await testImport(page);
+   else assert.ok(!calls.includes('/rest/v1/rpc/ttrail_admin_dashboard_2027'));
    assert.equal(await page.locator('#t27RankSize').count(),0);
    await page.locator('#ttrailSignOut').click();
    await page.locator('#ttrailEmail').waitFor();
    assert.equal(await page.locator('#ttrailEmail').inputValue(),'');
    assert.equal(await page.locator('#ttrailEmailShown').textContent(),'');
+   await page.waitForFunction(()=>!document.querySelector('#dashboardData').childElementCount);
    assert.equal(await page.locator('#homeRetosPoints').innerText(),'—');
    assert.equal(await page.locator('#adminNavBtn').isVisible(),false);
    assert.equal(await page.locator('#tcNav').isVisible(),false);
