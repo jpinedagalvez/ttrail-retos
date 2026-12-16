@@ -33,9 +33,10 @@ async function refresh(){
  const wasSignedIn=!!current;
  current=error?null:user;athlete=null;window.ttrailIsAdmin=false;
  window.ttrailCanAccessTcenter=false;
- for(const id of ['tcNav','tcMobileNav','adminMobileNav'])$(id).hidden=true;
+
  $('ttrailLogin').hidden=!!current;$('ttrailLogged').hidden=!current;
  if(!current){
+  for(const id of ['tcNav','tcMobileNav','adminMobileNav'])$(id).hidden=true;
   if(wasSignedIn){
    for(const id of ['ttrailEmail','ttrailOtp','ttrailTcEvidence','ttrailTcFile'])$(id).value='';
    $('ttrailEmailShown').textContent='';
@@ -47,7 +48,7 @@ async function refresh(){
  $('ttrailEmailShown').textContent=current.email||'Atleta';
  const p=await sb.from('ttrail_athletes').select('display_name,role,tcenter_enabled').eq('id',current.id).maybeSingle();
  if(version!==refreshVersion)return;
- if(p.error){notify('No se pudo leer el perfil: '+p.error.message);return;}
+ if(p.error){for(const id of ['tcNav','tcMobileNav','adminMobileNav'])$(id).hidden=true;$('adminNavBtn')?.style.setProperty('display','none');notify('No se pudo leer el perfil: '+p.error.message);return;}
  athlete=p.data;for(const id of ['homeTcStat','homeTcPointsCard','homeTcAction'])$(id).hidden=!athlete?.tcenter_enabled;window.ttrailIsAdmin=athlete?.role==='admin';
  window.ttrailCanAccessTcenter=!!(athlete?.tcenter_enabled||['coach','admin'].includes(athlete?.role));
  for(const id of ['tcNav','tcMobileNav'])$(id).hidden=!window.ttrailCanAccessTcenter;

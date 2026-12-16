@@ -79,8 +79,9 @@ async function loadChallenges(){
  el('homeCurrentReto').hidden=!state.profile;
  el('t27ImportChallenge').innerHTML=state.challenges.filter(c=>new Date(c.published_at)<=new Date()).map(c=>'<option value="'+esc(c.id)+'">'+esc(months[c.month]+' · '+c.title)+'</option>').join('');
 
+ if(!el('t27ImportChallenge').options.length)el('t27ImportChallenge').innerHTML='<option value="">Sin retos publicados todavía</option>';
  updateUnit();
- el('t27Challenges').innerHTML=table(state.challenges.map(c=>'<tr>'+cell(months[c.month])+cell(c.title)+cell(c.metric)+cell(c.description)+cell(new Date(c.published_at)>new Date()?'Programado':'Publicado')+'</tr>'),['Mes','Reto','Métrica','Indicaciones','Publicación']);
+ el('t27Challenges').innerHTML=table(state.challenges.map(c=>'<tr>'+cell(months[c.month])+cell(c.title)+cell(c.metric)+cell(c.description.split(' Validación mediante')[0])+cell(new Date(c.published_at)>new Date()?'Programado':'Publicado')+'</tr>'),['Mes','Reto','Métrica','Indicaciones','Publicación'])+'<p class="muted">Validación: captura o fotografía de la actividad registrada en Strava, Garmin Connect o plataforma similar. El análisis mediante IA es opcional.</p>';
  await Promise.all([loadChallengeRanking(),loadParticipation()]);
 }
 async function loadEvents(){
@@ -210,7 +211,7 @@ function pointsSummary(row){
   ' · Rachas '+row.streak_points+' · Bonus anual '+row.annual_bonus+' · Total '+row.points;
 }
 const normalizeName=value=>String(value).normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
-const optionFor=a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name+' · '+a.sex+' · '+a.id.slice(-6))+'</option>';
+const optionFor=a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name+' · '+(a.sex==='H'?'Masculino':a.sex==='M'?'Femenino':'Sexo pendiente')+(state.athletes.filter(x=>normalizeName(x.display_name)===normalizeName(a.display_name)).length>1?' · '+a.id.slice(-6):''))+'</option>';
 const reto=id=>state.challenges.find(c=>c.id===id);
 function displayMark(id,value){
  const metric=reto(id)?.metric;
@@ -373,6 +374,8 @@ drawForm.onsubmit=async ev=>{
  }catch(error){if(user===state.user)msg(error.message,true);}
  finally{button.disabled=false;}
 };
+for(const b of document.querySelectorAll('[data-admin-tab]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-admin-tab]'))x.setAttribute('aria-pressed',String(x===b));for(const x of document.querySelectorAll('[data-admin-section]'))x.hidden=x.dataset.adminSection!==b.dataset.adminTab;};
+for(const b of document.querySelectorAll('[data-import-method]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-import-method]'))x.setAttribute('aria-pressed',String(x===b));el('markSource').value=b.dataset.importMethod;el('markSource').onchange();};
 window.ttrailWorkspaceRefresh=load;
 sb.auth.onAuthStateChange(()=>setTimeout(load,0));load();
 })();
