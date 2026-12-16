@@ -29,7 +29,7 @@ async function load(){
   }
   for(const status of document.querySelectorAll('[data-t27-status]'))status.textContent='';
   el('t27ImportFile').value='';el('markValue').value='';
-  resetImport();return;}
+  historyVersion++;el('t27HistoryPrev').disabled=true;resetImport();el('t27History').replaceChildren();el('t27HistoryNext').disabled=true;return;}
  const {data:profile}=await sb.from('ttrail_athletes').select('id,role,tcenter_enabled').eq('id',user.id).maybeSingle();
  if(version!==loadVersion)return;
  state.profile=profile;
@@ -64,7 +64,7 @@ async function loadAthletes(){
  el('t27Athletes').innerHTML=state.profile?.role!=='admin'?'':table(state.athletes.map(a=>'<tr>'+cell(a.display_name)+cell(a.sex||'—')+cell(a.tcenter_enabled?'Sí':'No')+cell(a.role)+'</tr>'),['Atleta','Sexo','T-Center','Rol']);
  const options=state.athletes.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name)+'</option>').join('');
  el('t27AthleteSelect').innerHTML=['admin','coach'].includes(state.profile?.role)?state.athletes.filter(a=>a.tcenter_enabled).map(a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name)+'</option>').join(''):'';
- if(state.profile?.role==='admin'){el('t27ManageSelect').innerHTML='<option value="">Nuevo atleta</option>'+options;el('markAthlete').innerHTML=state.athletes.map(optionFor).join('');}
+ if(state.profile?.role==='admin'){el('t27ManageSelect').innerHTML='<option value="">Nuevo atleta</option><option value="link">Vincular cuenta existente</option>'+state.athletes.map(optionFor).join('');syncProfile();el('markAthlete').innerHTML=state.athletes.map(optionFor).join('');}
 }
 async function loadChallenges(){
  const version=loadVersion;
@@ -188,13 +188,6 @@ async function submit(form,tableName,payload,after){
  form.reset();msg('Guardado correctamente.');if(after)await after();
  }catch(e){msg(e.message,true)}finally{btn.disabled=false;}
 }
-el('t27NewAthlete').onsubmit=async ev=>{
- ev.preventDefault();const f=ev.target, email=f.elements.namedItem('email').value.trim().toLowerCase();
- const {data,error}=await sb.rpc('ttrail_admin_register_existing_user',{p_email:email,p_name:f.elements.namedItem('display_name').value.trim(),p_sex:f.elements.namedItem('sex').value,p_tcenter:f.elements.namedItem('tcenter_enabled').checked,p_role:f.elements.namedItem('role').value});
- if(error)return msg(error.message,true);
- msg(data?'Atleta actualizado.':'No se encontró una cuenta de acceso para ese email. Primero debe existir en Supabase Auth.');
- if(data){f.reset();await loadAthletes();}
-};
 el('t27ManualAttendance').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;await submit(f,'ttrail_tc_entries',{athlete_id:f.elements.namedItem('athlete_id').value,kind:f.elements.namedItem('kind').value,activity_date:f.elements.namedItem('activity_date').value,submitted_by:state.user.id},state.profile?.role==='admin'?loadReviews:null)};
 
 el('t27NewEvent').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;await submit(f,'ttrail_events',{event_date:f.elements.namedItem('event_date').value,title:f.elements.namedItem('title').value.trim(),kind:f.elements.namedItem('kind').value,official:f.elements.namedItem('official').checked},loadEvents)};
@@ -203,9 +196,42 @@ el('t27NewEventEntry').onsubmit=async ev=>{ev.preventDefault();const f=ev.target
 el('t27RankChallenge').onchange=loadChallengeRanking;el('t27RankSex').onchange=loadChallengeRanking;
 const manage=el('t27ManageAthlete'),field=n=>manage.elements.namedItem(n);
 async function adminCall(body){const {data,error}=await sb.functions.invoke('ttrail-admin-athletes',{body});if(error){let detail;try{detail=await error.context?.json()}catch{}throw Error(detail?.error||error.message);}return data;}
-el('t27ManageSelect').onchange=()=>{const a=state.athletes.find(a=>a.id===field('id').value);field('email').disabled=!!a;field('email').value='';field('display_name').value=a?.display_name||'';field('sex').value=a?.sex||'H';field('tcenter_enabled').checked=!!a?.tcenter_enabled;};
-manage.onsubmit=async e=>{e.preventDefault();const button=manage.querySelector('[type=submit]');button.disabled=true;try{const id=field('id').value;await adminCall({action:id?'edit':'create',id,email:field('email').value,display_name:field('display_name').value,sex:field('sex').value,tcenter_enabled:field('tcenter_enabled').checked});msg('Perfil guardado.');await loadAthletes();manage.reset();field('email').disabled=false;}catch(e){msg(e.message,true)}finally{button.disabled=false}};
-el('t27Invite').onclick=async()=>{const id=field('id').value;if(!id)return msg('Selecciona un atleta registrado.',true);const a=state.athletes.find(a=>a.id===id);if(!confirm('¿Enviar código de acceso a '+a.display_name+'?'))return;el('t27Invite').disabled=true;try{const data=await adminCall({action:'invite',id});msg(data.message)}catch(e){msg(e.message,true)}finally{el('t27Invite').disabled=false}};
+function syncProfile(){
+ const id=field('id').value,a=state.athletes.find(x=>x.id===id);
+ field('email').disabled=!!a;
+ field('email').value='';
+ field('display_name').value=a?.display_name||'';
+ field('sex').value=a?.sex||'H';
+ field('tcenter_enabled').checked=!!a?.tcenter_enabled;
+ field('role').value=a?.role||'athlete';
+ field('role').disabled=!id||id===state.user?.id;
+ el('t27Invite').disabled=!a;
+}
+el('t27ManageSelect').onchange=syncProfile;
+manage.onsubmit=async e=>{
+ e.preventDefault();
+ if(state.profile?.role!=='admin')return;
+ const button=manage.querySelector('[type=submit]'),user=state.user;
+ const id=field('id').value,email=field('email').value.trim().toLowerCase();
+ const display_name=field('display_name').value.trim(),sex=field('sex').value;
+ const role=field('role').value,tcenter_enabled=field('tcenter_enabled').checked;
+ if(display_name.length<2)return msg('Indica un nombre válido.',true);
+ if(role==='admin'&&state.athletes.find(a=>a.id===id)?.role!=='admin'&&!confirm('¿Conceder permisos de administración a '+display_name+'?'))return;
+ button.disabled=true;
+ try{
+  if(!id)await adminCall({action:'create',email,display_name,sex,tcenter_enabled});
+  else{
+   const {error}=await sb.rpc('ttrail_admin_save_athlete',{p_id:id==='link'?null:id,p_email:id==='link'?email:null,
+    p_name:display_name,p_sex:sex,p_tcenter:tcenter_enabled,p_role:role});
+   if(error)throw error;
+  }
+  if(user!==state.user)return;
+  msg('Perfil guardado.');
+  await loadAthletes();
+ }catch(err){if(user===state.user)msg(err.message,true)}
+ finally{button.disabled=false}
+};
+el('t27Invite').onclick=async()=>{const id=field('id').value;const a=state.athletes.find(a=>a.id===id);if(!a)return;if(!confirm('¿Enviar código de acceso a '+a.display_name+'?'))return;el('t27Invite').disabled=true;try{const data=await adminCall({action:'invite',id});msg(data.message)}catch(e){msg(e.message,true)}finally{el('t27Invite').disabled=!state.athletes.some(x=>x.id===field('id').value)}};
 function pointsSummary(row){
  return 'Participación '+row.participation_points+' · Podios '+row.podium_points+
   ' · Rachas '+row.streak_points+' · Bonus anual '+row.annual_bonus+' · Total '+row.points;
@@ -346,7 +372,7 @@ commit.onclick=async()=>{
  resetImport();
  if(error){panel.textContent=error.message;return}
  panel.textContent=data.length===1?'Marca aprobada y registrada.':data.length+' marcas aprobadas y registradas.';
- await Promise.all([loadChallengeRanking(),loadParticipation(),loadOwn()]);
+ await Promise.all([loadChallengeRanking(),loadParticipation(),loadOwn(),loadHistory(0)]);
 };
 const drawForm=el('t27Draw');
 async function loadDrawAudit(){
@@ -376,6 +402,24 @@ drawForm.onsubmit=async ev=>{
 };
 for(const b of document.querySelectorAll('[data-admin-tab]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-admin-tab]'))x.setAttribute('aria-pressed',String(x===b));for(const x of document.querySelectorAll('[data-admin-section]'))x.hidden=x.dataset.adminSection!==b.dataset.adminTab;};
 for(const b of document.querySelectorAll('[data-import-method]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-import-method]'))x.setAttribute('aria-pressed',String(x===b));el('markSource').value=b.dataset.importMethod;el('markSource').onchange();};
+let historyOffset=0,historyVersion=0;
+async function loadHistory(offset){
+ const version=++historyVersion,user=state.user;
+ const target=el('t27History'),next=el('t27HistoryNext');
+ next.disabled=true;el('t27HistoryPrev').disabled=true;
+ if(state.profile?.role!=='admin')return;
+ target.textContent='Consultando histórico…';
+ const {data,error}=await sb.rpc('ttrail_admin_mark_history',{p_offset:offset});
+ if(version!==historyVersion||user!==state.user||state.profile?.role!=='admin')return;
+ if(error){target.textContent='No se pudo consultar el histórico: '+error.message;return;}
+ historyOffset=offset;
+ target.innerHTML=table(data.slice(0,100).map(r=>'<tr>'+cell(new Date(r.recorded_at).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}))+cell(r.actor_name)+cell(r.source)+cell(r.athlete_name)+cell(r.challenge_title)+cell(r.previous_mark==null?'Alta':displayMark(r.challenge_id,r.previous_mark))+cell(displayMark(r.challenge_id,r.new_mark))+cell(r.batch)+'</tr>'),['Fecha','Administrador','Origen','Atleta','Reto','Anterior','Nuevo','Lote']);
+ next.disabled=data.length<=100;
+ el('t27HistoryPrev').disabled=offset===0;
+}
+el('t27HistoryLoad').onclick=()=>loadHistory(0);
+el('t27HistoryPrev').onclick=()=>loadHistory(Math.max(0,historyOffset-100));
+el('t27HistoryNext').onclick=()=>loadHistory(historyOffset+100);
 window.ttrailWorkspaceRefresh=load;
 sb.auth.onAuthStateChange(()=>setTimeout(load,0));load();
 })();
