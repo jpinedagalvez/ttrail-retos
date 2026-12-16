@@ -98,4 +98,29 @@ test('Reglamento 2027 · calendario, puntos, permisos y lotes',async t=>{
  assert.equal((await rows("update ttrail_challenge_entries set mark=5 returning *")).length,0);
  await db.exec('reset role');
  assert.equal((await rows("select * from ttrail_internal.mark_history where previous_mark=9 and new_mark=1000 and actor=md5('admin')::uuid and source='csv'")).length,1);
+
+ await db.exec(`
+  alter table ttrail_athletes add column role text,add column tcenter_enabled boolean;
+  create table auth.users(id uuid,email text,deleted_at timestamptz);
+  insert into auth.users values(md5('linked')::uuid,'link@example.test',null);
+ `);
+ await migrate('202612160001');
+ await db.exec("set role authenticated;set fixture.uid='admin'");
+ const link="select ttrail_admin_save_athlete(null,'LINK@example.test','Alta','H',false,'coach')";
+ await db.exec(link);
+ await assert.rejects(db.exec(link),/ya registrado/);
+ await db.exec("select ttrail_admin_save_athlete(md5('linked')::uuid,null,'Editado','M',true,'admin')");
+ await db.exec('reset role');
+ assert.deepEqual(await rows("select display_name,role,tcenter_enabled from ttrail_athletes where id=md5('linked')::uuid"),
+  [{display_name:'Editado',role:'admin',tcenter_enabled:true}]);
+ await db.exec('set role authenticated');
+ for(const [i,source] of ['manual','csv','excel','ia'].entries()){
+  const batch=[{...one,expected:1000+i,mark:1001+i}];
+  await rows('select ttrail_admin_import_marks($1,$2,true)',[JSON.stringify(batch),source]);
+  const history=await rows('select * from ttrail_admin_mark_history(0)');
+  assert.ok(history.some(r=>r.source===source&&Number(r.previous_mark)===1000+i&&Number(r.new_mark)===1001+i&&r.batch));
+ }
+ await db.exec("set fixture.uid='1'");
+ await assert.rejects(db.exec(link),/Acceso no autorizado/);
+ await assert.rejects(db.exec('select * from ttrail_admin_mark_history(0)'),/Acceso no autorizado/);
 });
