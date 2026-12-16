@@ -1,0 +1,60 @@
+const {PGlite}=require('@electric-sql/pglite');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+test('Censo privado, altas verificadas y decisiones exclusivas del administrador',async t=>{
+ const db=new PGlite();
+ t.after(()=>db.close());
+ const rows=async q=>(await db.query(q)).rows;
+ const one=async q=>Object.values((await rows('select '+q))[0])[0];
+ const login=n=>db.exec("set fixture.uid='"+n+"'");
+ await db.exec(`
+ create role anon;create role authenticated;create schema auth;create schema ttrail_internal;
+ create function auth.uid() returns uuid language sql stable as $$ select md5(current_setting('fixture.uid'))::uuid $$;
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz);
+ create table ttrail_athletes(id uuid primary key,display_name text,sex text,role text,tcenter_enabled boolean);
+ create table ttrail_challenges(id int);create table ttrail_challenge_entries(id int);create table ttrail_events(id int);
+ create function ttrail_is_admin() returns boolean language sql stable security definer as $$
+ select exists(select from public.ttrail_athletes where id=auth.uid() and role='admin') $$;
+ insert into auth.users select md5(i::text)::uuid,i||'@example.test',case when i<>4 then now() end,null,null from generate_series(0,4)i;
+ insert into ttrail_athletes values(md5('0')::uuid,'Admin','H','admin',true);
+ alter table ttrail_athletes enable row level security;
+ create policy readable on ttrail_athletes for select using(true);
+ grant select on ttrail_athletes to authenticated;`);
+ await db.exec(fs.readFileSync(__dirname+'/../supabase/migrations/20261216000200_censo.sql','utf8'));
+ await db.exec('set role anon');
+ await assert.rejects(one('ttrail_enrol()'),/permission denied/);
+ await db.exec('set role authenticated');
+ await login(0);
+ const batch="select state from ttrail_admin_census(array['0@example.test','1@EXAMPLE.test'],";
+ assert.deepEqual(await rows(batch+'false)'),[{state:'member'},{state:'new'}]);
+ await assert.rejects(rows("select * from ttrail_admin_census(array['1@example.test','1@EXAMPLE.test'],true)"),/duplicado/);
+ await assert.rejects(rows("select * from ttrail_admin_census(array['1@example.test','x'],true)"),/inválido/);
+ assert.deepEqual(await rows(batch+'true)'),[{state:'member'},{state:'added'}]);
+ assert.deepEqual(await rows(batch+'true)'),[{state:'member'},{state:'listed'}]);
+ assert.equal(await one("ttrail_enrol('Cambio','M')"),'active');
+ assert.equal(await one('role from ttrail_athletes'),'admin');
+ await login(4);
+ await assert.rejects(one("ttrail_enrol('Sin confirmar','M')"),/Verifica/);
+ await login(1);
+ assert.equal(await one('ttrail_enrol()'),'form');
+ assert.equal(await one('count(*)::int from ttrail_athletes'),0);
+ await assert.rejects(rows(batch+'true)'),/denegado/);
+ await assert.rejects(rows('select * from ttrail_internal.census'),/permission denied/);
+ assert.equal(await one("ttrail_enrol('Uno','M')"),'active');
+ assert.deepEqual(await rows("select role,tcenter_enabled from ttrail_athletes where display_name='Uno'"),[{role:'athlete',tcenter_enabled:false}]);
+ for(const n of [2,3]){
+  await login(n);
+  assert.equal(await one("ttrail_enrol('Dos','H')"),'pending');
+  assert.equal(await one('ttrail_enrol()'),'pending');
+  await assert.rejects(rows('select * from ttrail_admin_requests()'),/denegado/);
+  const decide="ttrail_admin_decide(md5('"+n+"')::uuid,"+(n===2)+")";
+  await assert.rejects(one(decide),/denegado/);
+  await login(0);
+  assert.equal(await one('count(*)::int from ttrail_admin_requests()'),1);
+  assert.equal(await one(decide),true);
+  await assert.rejects(one(decide),/resuelta/);
+  await login(n);
+  assert.equal(await one('ttrail_enrol()'),n===2?'active':'rejected');
+ }
+});
