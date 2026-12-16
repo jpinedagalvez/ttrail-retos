@@ -47,6 +47,7 @@ async function load(){
  el('t27CoachAttendance').hidden=!['admin','coach'].includes(profile?.role);
  el('t27Athlete').hidden=!profile;
  el('t27EventSubmit').hidden=!profile?.tcenter_enabled;
+ if(!profile)return;
  await loadAthletes();
  if(version!==loadVersion)return;
  await Promise.all([loadChallenges(),tcAccess?loadEvents():Promise.resolve()]);

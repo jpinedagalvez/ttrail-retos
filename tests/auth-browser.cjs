@@ -30,6 +30,18 @@ async function serveFixtures(page, role, enrolled) {
    json = { access_token, refresh_token:'fixture-refresh', token_type:'bearer', expires_in:3600, expires_at:exp, user };
   } else if (pathname === '/auth/v1/user') {
    json = user;
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_census'){
+   assert.equal(role,'admin');
+   const {p_emails,p_confirm}=request.postDataJSON();
+   assert.deepEqual(p_emails,['demo@example.test']);
+   json=p_emails.map(email=>({email,state:p_confirm?'added':'new'}));
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_requests'){
+   assert.equal(role,'admin');
+   json=calls.includes('/rest/v1/rpc/ttrail_admin_decide')?[]:[{id:fakeId,email:'demo@example.test',display_name:'Demo',sex:'M',requested_at:'2026-12-01'}];
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_decide'){
+   assert.equal(role,'admin');
+   assert.deepEqual(request.postDataJSON(),{p_id:fakeId,p_approve:false});
+   json=true;
   } else if (pathname === '/rest/v1/ttrail_athletes') {
    json = [{ id:fakeId, display_name:'Atleta sintético', sex:'H', role, tcenter_enabled:enrolled }];
    if(role==='admin'&&!request.url().includes('id=eq.'))json.push(...[2,3].map(n=>({...json[0],display_name:'Álex',id:fakeId.slice(0,-1)+n})));
@@ -123,6 +135,37 @@ async function testImport(page){
  assert.equal(await page.locator('#t27History tbody tr').count(),1);
  await page.click('#t27HistoryPrev');
  await page.click('[data-admin-tab=atletas]');
+ await page.locator('#joinRequests').getByText(/demo@example/).waitFor();
+ page.once('dialog',d=>d.accept());
+ await page.locator('#joinRequests').getByText('Rechazar').click();
+ await page.getByText('Sin solicitudes pendientes.').waitFor();
+ await page.click('#censusBox summary');
+ await page.setViewportSize({width:390,height:900});
+ const census=async text=>{
+  await page.setInputFiles('#censusFile',{name:'club.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
+  await page.click('#censusPreview');
+ };
+ await census('email\nDemo@example.test\ndemo@example.test');
+ await page.getByText(/Fila 3 duplicada/).waitFor();
+ assert.ok(await page.isDisabled('#censusConfirm'));
+ await census('email\ncorreo-invalido');
+ await page.getByText(/Fila 2 con correo inválido/).waitFor();
+ await census('nombre;email\nDemo;DEMO@example.test');
+ await page.locator('#censusList li').waitFor();
+ const buffer=Buffer.from(await page.evaluate(()=>{
+  const book=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['email'],['demo@example.test']]),'Censo');
+  return Array.from(new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'})));
+ }));
+ await page.setInputFiles('#censusFile',{name:'club.xlsx',mimeType:'application/octet-stream',buffer});
+ assert.ok(await page.isDisabled('#censusConfirm'));
+ await page.click('#censusPreview');
+ await page.locator('#censusList li').waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ page.once('dialog',d=>d.accept());
+ await page.click('#censusConfirm');
+ await page.getByText(/Correos autorizados: 1/).waitFor();
+ await page.setViewportSize({width:1280,height:900});
  const form=page.locator('#t27ManageAthlete');
  for(const mode of ['', 'link',fakeId.slice(0,-1)+'2']){
   await page.selectOption('#t27ManageSelect',mode);
@@ -153,6 +196,38 @@ async function testImport(page){
 (async () => {
  const browser = await chromium.launch({executablePath:'/usr/bin/chromium', args:['--no-sandbox']});
  try {
+  for(const approval of ['pending','active']){
+   const page=await browser.newPage({viewport:{width:390,height:880}});
+   page.setDefaultTimeout(6000);
+   await serveFixtures(page,'athlete',false);
+   let joined=false;
+   await page.route(backend+'/rest/v1/ttrail_athletes*',r=>joined&&approval==='active'?r.fallback():r.fulfill({json:[]}));
+   await page.route(backend+'/rest/v1/rpc/ttrail_enrol',r=>{
+    const args=r.request().postDataJSON();
+    if(args.p_name){
+     assert.deepEqual(args,{p_name:'Demo',p_sex:'M'});
+     joined=true;
+    }
+    return r.fulfill({json:joined?approval:'form'});
+   });
+   await page.goto(origin);
+   await page.check('#newAccount');
+   await page.fill('#ttrailEmail',user.email);
+   const request=page.waitForRequest(r=>r.url().includes('/auth/v1/otp'));
+   await page.click('#ttrailSendOtp');
+   assert.equal((await request).postDataJSON().create_user,true);
+   await page.fill('#ttrailOtp','123456');
+   await page.click('#ttrailVerifyOtp');
+   await page.fill('#joinForm [name=display_name]','Demo');
+   await page.selectOption('#joinForm [name=sex]','M');
+   await page.click('#joinForm button');
+   if(approval==='pending'){
+    await page.getByText(/pendiente de revisión por el club/).waitFor();
+    assert.ok(await page.isHidden('#adminNavBtn'));
+    assert.ok(await page.isHidden('#t27Athlete'));
+   }else await page.locator('#homeCurrentReto').waitFor();
+   await page.close();
+  }
   for(const [role,started] of [['athlete',false],['athlete',true],['admin',false]]){
    const page=await browser.newPage({viewport:{width:1280,height:900}});
    page.setDefaultTimeout(7000);
