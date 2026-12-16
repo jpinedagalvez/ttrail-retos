@@ -84,7 +84,78 @@ dashboard.onclick=e=>{
  target.scrollIntoView({block:'center'});
 };
 window.ttrailDashboardRefresh=loadDashboard;
+let profileRevision=0;
+const seasonPanel=el('personalSeason');
+function renderSeason(d){
+ const history=d.history,done=history.length,last=history.at(-1),percent=Math.round(done*100/12);
+ const previous=Math.max(0,d.current_month-1);
+ const remaining=12-Math.min(12,Math.max(previous,last?.month||0));
+ const needed=3-d.streak%3;
+ const units=(n,one,many)=>n+' '+(n===1?one:many);
+ const duration=n=>units(n,'mes','meses');
+ const gap=n=>units(n,'punto','puntos');
+ const next=done===12?'Temporada completa. Has sumado los 20 puntos del bonus anual.':
+  needed>remaining?'Ya no quedan meses suficientes para otro bloque de tres.':
+  'Completa '+duration(needed)+(needed===1?' más':' consecutivos más')+' para sumar 2 puntos de continuidad.';
+ const position=!d.rank?'Tu primera marca aprobada te dará una posición en la liga.':
+  d.rank>3&&d.podium_gap===d.next_gap?'A '+gap(d.podium_gap)+' de igualar el podio, tu siguiente posición.':
+  [d.next_gap==null?'Lideras tu categoría.':'A '+gap(d.next_gap)+' de igualar la siguiente puntuación.',
+   d.rank<=3?'Estás en el podio.':'A '+gap(d.podium_gap)+' de igualar el podio.'].join(' ');
+ const stat=(label,value)=>'<div><span>'+label+'</span><b>'+esc(value)+'</b></div>';
+ const title=d.sex==='H'?'Masculina':d.sex==='M'?'Femenina':'Sin categoría';
+ const summary='<section class="season15"><div class="seasonTitle"><div><span>Liga 2027 · '+title+'</span><h3>'+esc(d.name)+'</h3></div>'+
+  '<div class="seasonPoints"><b>'+esc(d.points)+'</b> puntos</div></div>'+
+  '<div class="seasonStats">'+stat('Posición',d.rank?'#'+d.rank:'—')+stat('Podios',d.podiums)+stat('Racha actual',duration(d.streak))+stat('Mejor racha',duration(d.best))+'</div>'+
+  '<div class="seasonProgress"><b>'+done+' de 12 retos completados</b><b>'+percent+' %</b></div>'+
+  '<progress aria-label="Retos completados" value="'+done+'" max="12"></progress>'+
+  '<div class="seasonParts">'+['Participación','Podios','Rachas','Bonus anual'].map((s,i)=>'<span>'+s+' <b>+'+esc(d.breakdown[i])+'</b></span>').join('')+'</div></section>';
+ const goals='<div class="seasonGoals"><div><h4>Próximo bonus</h4><p>'+esc(next)+'</p></div>'+
+  '<div><h4>Clasificación por categoría</h4><p>'+esc(position)+'</p></div></div>';
+ if(!done){
+  seasonPanel.innerHTML=summary+goals+'<p class="muted">'+(d.published?'Aquí verás tu evolución cuando se apruebe tu primera marca.':'La liga comienza el 1 de enero de 2027. Aquí verás tu evolución y tus marcas aprobadas.')+'</p>';
+  return;
+ }
+ let total=0;
+ const chart=months.slice(1).map((month,i)=>{
+  const row=history.find(r=>r.month===i+1);
+  if(row)total=row.total;
+  const future=i>=d.published;
+  const height=future?0:Math.round(100*total/Math.max(1,d.points));
+  return '<div class="seasonMonth '+(row?'scored':'')+'" title="'+month+' · '+(future?'Sin publicar':total+' puntos')+'"><b>'+(future?'—':total)+'</b>'+
+   '<div><i style="height:'+height+'%"></i></div>'+month.slice(0,3)+'</div>';
+ }).join('');
+ const rows=history.slice().reverse().map(r=>'<li><div><small>'+months[r.month]+'</small><b>'+esc(r.title)+'</b></div>'+
+  '<div><small>Marca</small><b>'+esc(displayMark(null,r.mark,r.metric))+'</b></div>'+
+  '<div><small>Puesto</small><b>#'+esc(r.category_rank)+'</b></div>'+
+  '<div><small>Puntos</small><b>+'+esc(r.gained)+'</b></div></li>').join('');
+ seasonPanel.innerHTML=summary+goals+'<section class="seasonRecord"><h3>Puntos acumulados</h3>'+
+  '<div class="seasonChart">'+chart+'</div><p class="muted">Los meses sin marca mantienen el total anterior. El guion indica un reto sin publicar.</p>'+
+  '<h3>Mis retos completados</h3><ul>'+rows+'</ul></section>';
+}
+async function loadPersonalSeason(){
+ if(!state.user||!state.profile||!el('perfilusuario').classList.contains('active'))return;
+ const revision=++profileRevision,user=state.user;
+ seasonPanel.textContent='Consultando tu temporada…';
+ try{
+  const {data,error}=await sb.rpc('ttrail_my_season_2027',{});
+  if(revision!==profileRevision||user!==state.user)return;
+  if(error)throw error;
+  renderSeason(data);
+ }catch{
+  if(revision!==profileRevision||user!==state.user)return;
+  seasonPanel.innerHTML='<p>No se pudo cargar tu temporada.</p><button class="btn dark" type="button">Reintentar</button>';
+  seasonPanel.querySelector('button').onclick=loadPersonalSeason;
+ }
+}
+window.ttrailPersonalSeason=loadPersonalSeason;
 async function load(){
+ profileRevision++;
+ seasonPanel.hidden=true;
+ seasonPanel.replaceChildren();
+ el('t27Own').parentElement.hidden=true;
+ el('t27Own').replaceChildren();
+ el('seasonLogin').hidden=false;
+ el('seasonLogin').textContent='Inicia sesión con tu correo para ver tu temporada.';
  clearDashboard();
  const version=++loadVersion;
  const {data:{user}}=await sb.auth.getUser();
@@ -96,7 +167,7 @@ async function load(){
  el('homeCurrentReto').hidden=true;
  el('homeCurrentRetoTitle').textContent='';
  el('t27AnnualRetos').replaceChildren();
- if(!user){root.hidden=true;el('homeCurrentReto').hidden=true;el('homeCurrentRetoTitle').textContent='';state.profile=null;state.athletes=[];state.challenges=[];state.events=[];for(const id of ['t27Athletes','markAthlete','t27ImportChallenge','myPoints','homeBreakdown','t27Challenges','t27RankChallenge','t27Reviews','t27Own','t27Ranking','t27Participation','t27AnnualRetos','t27AthleteSelect','t27ManageSelect','t27DrawAudit'])el(id).replaceChildren();for(const panel of document.querySelectorAll('.ttrail-account-panel')){
+ if(!user){root.hidden=true;el('homeCurrentReto').hidden=true;el('homeCurrentRetoTitle').textContent='';state.profile=null;state.athletes=[];state.challenges=[];state.events=[];for(const id of ['t27Athletes','markAthlete','t27ImportChallenge','homeBreakdown','t27Challenges','t27RankChallenge','t27Reviews','t27Own','t27Ranking','t27Participation','t27AnnualRetos','t27AthleteSelect','t27ManageSelect','t27DrawAudit'])el(id).replaceChildren();for(const panel of document.querySelectorAll('.ttrail-account-panel')){
    panel.hidden=true;
    for(const form of panel.querySelectorAll('form'))form.reset();
   }
@@ -110,6 +181,10 @@ async function load(){
  const tcAccess=!!(profile?.tcenter_enabled||['admin','coach'].includes(profile?.role));
  root.hidden=profile?.role!=='admin';
  el('t27ProfilePanel').hidden=!profile;
+ seasonPanel.hidden=!profile;
+ el('seasonLogin').hidden=!!profile;
+ el('seasonLogin').textContent=profile?'':'Completa tu alta desde Inicio para acceder a tu temporada.';
+ if(profile)loadPersonalSeason();
  el('t27TcPanel').hidden=!tcAccess;
  el('t27Admin').hidden=profile?.role!=='admin';
  el('t27CoachAttendance').hidden=!['admin','coach'].includes(profile?.role);
@@ -199,7 +274,9 @@ async function loadOwn(){
  if(version!==loadVersion)return;
  if(tc.error||ch.error)return msg((tc.error||ch.error).message,true);
  const names=new Map(state.challenges.map(c=>[c.id,c.title]));
- el('t27Own').innerHTML=table([...(tc.data||[]).map(e=>'<tr>'+cell(e.activity_date)+cell(kindNames[e.kind]||e.kind)+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>'),...(ch.data||[]).map(e=>'<tr>'+cell(names.get(e.challenge_id)||'Reto')+cell(displayMark(e.challenge_id,e.mark))+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>')],['Fecha / reto','Actividad / marca','Estado']);
+ const otherMarks=(ch.data||[]).filter(e=>e.status!=='approved'||!names.has(e.challenge_id));
+ el('t27Own').parentElement.hidden=!tc.data?.length&&!otherMarks.length;
+ el('t27Own').innerHTML=table([...(tc.data||[]).map(e=>'<tr>'+cell(e.activity_date)+cell(kindNames[e.kind]||e.kind)+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>'),...otherMarks.map(e=>'<tr>'+cell(names.get(e.challenge_id)||'Reto')+cell(displayMark(e.challenge_id,e.mark))+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>')],['Fecha / reto','Actividad / marca','Estado']);
 }
 async function loadReviews(){
  const version=loadVersion;
@@ -280,7 +357,7 @@ async function loadParticipation(){
  el('homeRetosPoints').textContent=own?.points??0;
  el('homeStreak').textContent=(own?.best_streak??0)+' meses';
  el('homeBonus').textContent=own?.annual_bonus??0;
- el('homeBreakdown').textContent=el('myPoints').textContent=own?pointsSummary(own):'Sin marcas aprobadas.';
+ el('homeBreakdown').textContent=own?pointsSummary(own):'Sin marcas aprobadas.';
  el('homeChallengeRank').textContent=own?'#'+own.category_rank:'—';
 }
 async function submit(form,tableName,payload,after){
@@ -341,8 +418,7 @@ function pointsSummary(row){
 const normalizeName=value=>String(value).normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
 const optionFor=a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name+' · '+(a.sex==='H'?'Masculino':a.sex==='M'?'Femenino':'Sexo pendiente')+(state.athletes.filter(x=>normalizeName(x.display_name)===normalizeName(a.display_name)).length>1?' · '+a.id.slice(-6):''))+'</option>';
 const reto=id=>state.challenges.find(c=>c.id===id);
-function displayMark(id,value){
- const metric=reto(id)?.metric;
+function displayMark(id,value,metric=reto(id)?.metric){
  if(metric!=='Tiempo')return value+({Distancia:' m','Desnivel +':' m+',Participantes:' participantes'}[metric]||'');
  const ms=Math.round(value*1000);
  const parts=[Math.floor(ms/60000)%60,Math.floor(ms/1000)%60];
