@@ -23,6 +23,12 @@ async function load(){
  const {data:{user}}=await sb.auth.getUser();
  if(version!==loadVersion)return;
  state.user=user;
+ el('t27Challenges').replaceChildren();
+ el('ranking27').hidden=el('participation27').hidden=true;
+ el('homeRetoFallback').hidden=false;
+ el('homeCurrentReto').hidden=true;
+ el('homeCurrentRetoTitle').textContent='';
+ el('t27AnnualRetos').replaceChildren();
  if(!user){root.hidden=true;el('homeCurrentReto').hidden=true;el('homeCurrentRetoTitle').textContent='';state.profile=null;state.athletes=[];state.challenges=[];state.events=[];for(const id of ['t27Athletes','markAthlete','t27ImportChallenge','myPoints','homeBreakdown','t27Challenges','t27RankChallenge','t27Reviews','t27Own','t27Ranking','t27Participation','t27AnnualRetos','t27AthleteSelect','t27ManageSelect','t27DrawAudit'])el(id).replaceChildren();for(const panel of document.querySelectorAll('.ttrail-account-panel')){
    panel.hidden=true;
    for(const form of panel.querySelectorAll('form'))form.reset();
@@ -75,13 +81,37 @@ async function loadChallenges(){
  const date=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',month:'numeric',year:'numeric'}).formatToParts(new Date());
  const datePart=type=>Number(date.find(part=>part.type===type)?.value);
  const current=state.challenges.find(c=>c.season===datePart('year')&&c.month===datePart('month')&&new Date(c.published_at)<=new Date());
- el('homeCurrentRetoTitle').textContent=current?current.title+' · '+current.description:'Todavía no hay un reto publicado para este mes.';
+ const published=state.challenges.filter(c=>new Date(c.published_at)<=new Date());
+ const preseason=!published.length&&datePart('year')<2027;
+ const heading='¡Prepárate para la Liga TTRAIL 2027!';
+ const intro='12 meses. 12 retos. Una temporada para superarte. El primer reto se desvelará el 1 de enero de 2027.';
+ el('homeRetoHeading').textContent=preseason?heading:current?'Reto del mes':'Liga de Retos 2027';
+ el('homeCurrentRetoTitle').textContent=preseason?intro:current?current.title+' · '+current.description:
+  published.length?'Consulta los retos publicados y las clasificaciones.':'El calendario se actualizará cuando se publique el primer reto.';
  el('homeCurrentReto').hidden=!state.profile;
+ el('homeRetoFallback').hidden=!!state.profile;
+ el('homeBreakdown').hidden=!published.length;
+ el('ranking27').hidden=!published.length;
+ el('participation27').hidden=!published.length;
  el('t27ImportChallenge').innerHTML=state.challenges.filter(c=>new Date(c.published_at)<=new Date()).map(c=>'<option value="'+esc(c.id)+'">'+esc(months[c.month]+' · '+c.title)+'</option>').join('');
 
  if(!el('t27ImportChallenge').options.length)el('t27ImportChallenge').innerHTML='<option value="">Sin retos publicados todavía</option>';
  updateUnit();
- el('t27Challenges').innerHTML=table(state.challenges.map(c=>'<tr>'+cell(months[c.month])+cell(c.title)+cell(c.metric)+cell(c.description.split(' Validación mediante')[0])+cell(new Date(c.published_at)>new Date()?'Programado':'Publicado')+'</tr>'),['Mes','Reto','Métrica','Indicaciones','Publicación'])+'<p class="muted">Validación: captura o fotografía de la actividad registrada en Strava, Garmin Connect o plataforma similar. El análisis mediante IA es opcional.</p>';
+ const cards=months.slice(1).map((name,i)=>{
+  const month=i+1,c=state.challenges.find(x=>x.month===month);
+  if(c){
+   const live=published.includes(c);
+   return '<div class="month27 '+(live?'live':'planned')+'"><div class="when">'+name+
+    '<span class="pill">'+(live?'Publicado':'Programado')+'</span></div><b>'+esc(c.title)+
+    '</b><small>'+esc(c.metric)+'</small><p>'+esc((c.description||'').split(' Validación mediante')[0])+'</p></div>';
+  }
+  const future=datePart('year')<2027||(datePart('year')===2027&&month>datePart('month'));
+  return '<div class="month27"><div class="when">'+name+
+   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="8" width="14" height="10" rx="2"/><path d="M6 8V6a4 4 0 018 0v2M10 12v3"/></svg></div><small>'+
+   (future?'Disponible el 01/'+String(month).padStart(2,'0'):'Sin publicar')+'</small></div>';
+ }).join('');
+ el('t27Challenges').innerHTML=(preseason?'<div class="season-intro"><strong>'+heading+'</strong><p>'+intro+'</p></div>':'')+
+  '<div class="months27">'+cards+'</div><p class="muted">Validación: captura o fotografía de la actividad registrada en Strava, Garmin Connect o plataforma similar. El análisis mediante IA es opcional.</p>';
  await Promise.all([loadChallengeRanking(),loadParticipation()]);
 }
 async function loadEvents(){
@@ -151,6 +181,7 @@ async function loadChallengeRanking(){
   if(user!==state.user||chosen!==selector.value)return;
   const sex=el('t27RankSex').value;
   const filtered=rows.filter(row=>(sex==='all'||row.sex===sex));
+  if(!filtered.length){target.textContent=rows.length?'Aún no hay marcas en esta categoría.':'La clasificación aparecerá cuando se apruebe la primera marca.';return;}
   target.innerHTML=table(filtered.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(displayMark(chosen,row.mark))+'</tr>'),['Puesto en categoría','Atleta','Sexo','Marca']);
  }catch(error){
   if(user===state.user&&chosen===selector.value)target.textContent='No se pudo consultar la clasificación.';
@@ -173,6 +204,8 @@ async function loadParticipation(){
  const participation=[...rows].sort((a,b)=>b.participations-a.participations||b.best_streak-a.best_streak);
  el('t27Participation').innerHTML=table(participation.map(row=>'<tr>'+cell(row.display_name)+cell(row.participations)+cell(row.best_streak)+'</tr>'),['Atleta','Meses con resultado','Mejor racha']);
  el('t27AnnualRetos').innerHTML=table(rows.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(row.participation_points)+cell(row.podium_points)+cell(row.streak_points)+cell(row.annual_bonus)+cell(row.points)+'</tr>'),['Puesto categoría','Atleta','Sexo','Participación','Podios','Rachas','Bonus anual','Total']);
+ el('participation27').hidden=!rows.length;
+ if(!rows.length)el('t27AnnualRetos').textContent='La clasificación anual se actualizará con las primeras marcas aprobadas.';
  const own=rows.find(row=>row.athlete_id===user?.id);
  el('homeChallenges').textContent=own?.participations??0;
  el('homeRetosPoints').textContent=own?.points??0;
