@@ -29,7 +29,7 @@ async function load(){
   }
   for(const status of document.querySelectorAll('[data-t27-status]'))status.textContent='';
   el('t27ImportFile').value='';el('markValue').value='';
-  resetImport();return;}
+  resetImport();el('t27History').replaceChildren();el('t27HistoryNext').disabled=true;return;}
  const {data:profile}=await sb.from('ttrail_athletes').select('id,role,tcenter_enabled').eq('id',user.id).maybeSingle();
  if(version!==loadVersion)return;
  state.profile=profile;
@@ -376,6 +376,22 @@ drawForm.onsubmit=async ev=>{
 };
 for(const b of document.querySelectorAll('[data-admin-tab]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-admin-tab]'))x.setAttribute('aria-pressed',String(x===b));for(const x of document.querySelectorAll('[data-admin-section]'))x.hidden=x.dataset.adminSection!==b.dataset.adminTab;};
 for(const b of document.querySelectorAll('[data-import-method]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-import-method]'))x.setAttribute('aria-pressed',String(x===b));el('markSource').value=b.dataset.importMethod;el('markSource').onchange();};
+let historyOffset=0,historyVersion=0;
+async function loadHistory(offset){
+ const version=++historyVersion,user=state.user;
+ const target=el('t27History'),next=el('t27HistoryNext');
+ next.disabled=true;
+ if(state.profile?.role!=='admin')return;
+ target.textContent='Consultando histórico…';
+ const {data,error}=await sb.rpc('ttrail_admin_mark_history',{p_offset:offset});
+ if(version!==historyVersion||user!==state.user||state.profile?.role!=='admin')return;
+ if(error){target.textContent='No se pudo consultar el histórico: '+error.message;return;}
+ historyOffset=offset;
+ target.innerHTML=table(data.map(r=>'<tr>'+cell(new Date(r.recorded_at).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}))+cell(r.actor_name)+cell(r.source)+cell(r.athlete_name)+cell(r.challenge_title)+cell(r.previous_mark==null?'Alta':displayMark(r.challenge_id,r.previous_mark))+cell(displayMark(r.challenge_id,r.new_mark))+cell(r.batch)+'</tr>'),['Fecha','Administrador','Origen','Atleta','Reto','Anterior','Nuevo','Lote']);
+ next.disabled=data.length<100;
+}
+el('t27HistoryLoad').onclick=()=>loadHistory(0);
+el('t27HistoryNext').onclick=()=>loadHistory(historyOffset+100);
 window.ttrailWorkspaceRefresh=load;
 sb.auth.onAuthStateChange(()=>setTimeout(load,0));load();
 })();
