@@ -34,7 +34,23 @@ async function serveFixtures(page, role, enrolled) {
    json = [{ id:fakeId, display_name:'Atleta sintético', sex:'H', role, tcenter_enabled:enrolled }];
    if(role==='admin'&&!request.url().includes('id=eq.'))json.push(...[2,3].map(n=>({...json[0],display_name:'Álex',id:fakeId.slice(0,-1)+n})));
   } else if(pathname==='/rest/v1/ttrail_challenges'){
-   json=['Tiempo','Distancia'].map((metric,i)=>({metric,month:i+1,season:2027,id:'c'+i,title:'Fixture '+i,published_at:'2020-01-01'}));
+   json=['Tiempo','Distancia'].map((metric,i)=>({metric,description:'Texto Validación mediante foto',month:i+1,season:2027,id:'c'+i,title:'Fixture '+i,published_at:'2020-01-01'}));
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_mark_history'){
+   assert.equal(role,'admin');
+   json=Array.from({length:request.postDataJSON().p_offset?1:101},(_,i)=>({
+    batch:'Lote '+i,actor_name:'Admin',athlete_name:'Atleta',source:'ia',challenge_id:'c0',
+    challenge_title:'Fixture',previous_mark:80,new_mark:85,recorded_at:'2026-12-01T10:00:00Z'}));
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_save_athlete'){
+   const body=request.postDataJSON();
+   assert.equal(body.p_role,'coach');
+   assert.equal(body.p_email,body.p_id?null:'alta@example.test');
+   json=fakeId;
+  } else if(pathname==='/functions/v1/ttrail-admin-athletes'){
+   const body=request.postDataJSON();
+   assert.equal(role,'admin');
+   if(body.action==='create')assert.equal(body.email,'alta@example.test');
+   else assert.equal(body.action,'invite');
+   json={ok:true,message:'Invitación simulada'};
   } else if(pathname==='/rest/v1/rpc/ttrail_admin_import_marks'){
    const {p_rows,p_source,p_confirm}=request.postDataJSON();
    assert.equal(role,'admin');
@@ -56,6 +72,10 @@ async function testImport(page){
  await page.locator('#adminNavBtn').click();
  const preview=page.locator('#t27PreviewImport'),commit=page.locator('#t27CommitImport');
  const panel=page.locator('#t27ImportPreview');
+ assert.equal(await page.locator('[data-admin-tab]:visible').count(),4);
+ assert.equal(await page.locator('[data-import-method]:visible').count(),3);
+ assert.doesNotMatch(await page.innerText('#markAthlete'),/null/);
+ assert.ok(await commit.isDisabled());
  await page.locator('#markValue').fill('01:25');
  await preview.click();
  await panel.getByText('01:25').waitFor();
@@ -67,7 +87,7 @@ async function testImport(page){
  await commit.click();
  await panel.getByText(/Marca aprobada/).waitFor();
  const data=[['año','mes','atleta','resultado'],[2027,1,'  ATLETA  sintetico','1:25'],[2027,2,'Atleta sintético','1,5 km']];
- await page.selectOption('#markSource','file');
+ await page.click('[data-import-method=file]');
  async function upload(rows,excel=false){
   const buffer=excel?Buffer.from(await page.evaluate(rows=>{
    const book=XLSX.utils.book_new();
@@ -84,7 +104,8 @@ async function testImport(page){
  await panel.getByText(/Nombre ambiguo/).waitFor();
  await panel.locator('select').selectOption({index:1});
  await panel.getByText('01:22').waitFor();
- for(const excel of [false,true]){
+ for(const [excel,method] of [[false,'file'],[true,'file'],[false,'ia']]){
+  await page.click('[data-import-method='+method+']');
   await page.setViewportSize({width:excel?390:1280,height:900});
   await upload(data,excel);
   await panel.getByText('1500 m').waitFor();
@@ -94,6 +115,34 @@ async function testImport(page){
   await commit.click();
   await panel.getByText(/2 marcas aprobadas/).waitFor();
  }
+ await page.setViewportSize({width:1280,height:900});
+ await page.locator('#t27HistoryNext:enabled').waitFor();
+ assert.equal(await page.locator('#t27History tbody tr').count(),100);
+ await page.click('#t27HistoryNext');
+ await page.locator('#t27HistoryPrev:enabled').waitFor();
+ assert.equal(await page.locator('#t27History tbody tr').count(),1);
+ await page.click('#t27HistoryPrev');
+ await page.click('[data-admin-tab=atletas]');
+ const form=page.locator('#t27ManageAthlete');
+ for(const mode of ['', 'link',fakeId.slice(0,-1)+'2']){
+  await page.selectOption('#t27ManageSelect',mode);
+  if(!mode||mode==='link')await form.locator('[name=email]').fill('alta@example.test');
+  else{
+   assert.equal(await form.locator('[name=role]').inputValue(),'admin');
+   page.once('dialog',d=>d.accept());
+   await Promise.all([page.waitForResponse(r=>r.url().endsWith('ttrail-admin-athletes')),page.click('#t27Invite')]);
+  }
+  if(mode)await form.locator('[name=role]').selectOption('coach');
+  await form.locator('[name=display_name]').fill('Prueba');
+  await form.locator('[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#t27ManageAthlete [name=display_name]').value==='');
+ }
+ await page.evaluate(()=>go('retos'));
+ await page.setViewportSize({width:390,height:850});
+ const calendar=page.locator('#t27Challenges');
+ assert.equal((await calendar.innerText()).split('Validación:').length,2);
+ assert.doesNotMatch(await calendar.innerText(),/Validación mediante/);
+ assert.ok(await calendar.locator('div').first().evaluate(e=>e.scrollWidth<=e.clientWidth));
  await page.setViewportSize({width:1280,height:900});
  await page.evaluate(()=>go('inicio'));
 }
@@ -108,6 +157,9 @@ async function testImport(page){
    page.on('pageerror', error => errors.push(error.message));
    const calls = await serveFixtures(page,role,enrolled);
    await page.goto(origin);
+   const headerHeight=await page.locator('header').evaluate(e=>e.offsetHeight);
+   await page.reload();
+   assert.equal(await page.locator('header').evaluate(e=>e.offsetHeight),headerHeight);
    await page.locator('#ttrailEmail').fill(user.email);
    await page.locator('#ttrailSendOtp').click();
    await page.locator('#ttrailOtp').fill('123456');
@@ -124,6 +176,7 @@ async function testImport(page){
    } else {
     assert.equal(calls.includes('/rest/v1/ttrail_tc_annual'),false);
    }
+   assert.equal(await page.locator('header').evaluate(e=>e.offsetHeight),headerHeight);
    if(role==='admin')await testImport(page);
    assert.equal(await page.locator('#t27RankSize').count(),0);
    await page.locator('#ttrailSignOut').click();
