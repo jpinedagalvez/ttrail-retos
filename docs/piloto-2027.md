@@ -13,7 +13,7 @@ Los nuevos envíos T-Center pasan por validación de inscripción, rol, evento, 
 | Acción | Visitante | Atleta | Atleta T-Center | Entrenador | Administración |
 | --- | --- | --- | --- | --- | --- |
 | Consultar histórico 2026 | Sí | Sí | Sí | Sí | Sí |
-| Consultar retos publicados y enviar marca propia | — | Sí | Sí | Sí | Sí |
+| Consultar retos publicados y enviar captura por WhatsApp | — | Sí | Sí | Sí | Sí |
 | Consultar retos futuros, gestionar calendario e importar marcas | — | — | — | — | Sí |
 | Consultar T-Center | — | — | Sí | Sí | Sí |
 | Enviar actividad propia | — | — | Sí | Con inscripción | Con inscripción |
@@ -43,8 +43,8 @@ Detén el piloto y regresa primero al commit anterior de frontend. Si también d
 | Solicitar código en buzón de prueba, introducir seis dígitos, cerrar sesión | Acceso al perfil correcto. Al salir desaparecen email, datos del dashboard y accesos restringidos. |
 | Atleta no inscrito, inscrito, entrenador y administración | Cada perfil ve su navegación. El entrenador registra clases para una persona inscrita. Administración valida; el atleta y el entrenador no pueden aprobar. |
 | Reto programado para el mes siguiente | Como atleta no aparece en calendario ni en consultas directas. Administración puede programarlo. Se publica a las 00:00 de Madrid. |
-| Enviar una marca con imagen, GPX, FIT o TCX sintéticos y revisarla | Pendiente hasta decisión. Solo la marca aprobada puntúa. El archivo de otro atleta y el archivo mayor de 10 MB se rechazan. |
-| Importar CSV sintético con filas válidas y luego duplicadas | La carga válida queda pendiente. La carga con duplicados falla sin generar filas parciales. |
+| Comprobar captura por WhatsApp y corregir una marca | Administración debe confirmar el cambio. El historial conserva ambos valores. |
+| Importar CSV sintético con filas válidas y luego duplicadas | La carga válida queda aprobada tras confirmación. La carga con duplicados falla sin generar filas parciales. |
 | Registrar dos tracks válidos la misma semana y una actividad fuera de plazo | Solo el primer track activo se acepta. El registro tardío se rechaza. Los eventos oficiales coinciden en tipo y fecha. |
 | Preparar empate tras cerrar el periodo, ejecutar y consultar sorteo | El resultado persiste y se audita. Dos llamadas para los mismos candidatos devuelven el mismo orden. |
 | Recorrer Inicio, Retos, T-Center, Mi perfil e histórico en móvil y escritorio | Las áreas se abren según rol, sin desplazamiento horizontal de la página. El histórico mantiene las nueve marcas de noviembre. |
@@ -52,7 +52,7 @@ Detén el piloto y regresa primero al commit anterior de frontend. Si también d
 ## Riesgos y pendientes
 
 - El esquema DEV y el historial de migraciones no están completos en el repositorio. La conexión al host de Supabase devolvió HTTP 403 del proxy, por lo que faltan contrastar RLS y vistas reales, OTP por correo, Storage, Edge Function y ensayar el rollback.
-- La categoría se fija por temporada al primer envío. Para participantes existentes, la migración toma la categoría de su perfil en ese momento. Revisa esas categorías y la métrica de cada reto antes de aplicar la migración. Si se publican dos retos en el mismo mes, se computa una participación y se toma el mayor bonus de podio del mes.
+- La categoría se fija por temporada al primer envío. Para participantes existentes, la migración toma la categoría de su perfil en ese momento. Revisa esas categorías y la métrica de cada reto antes de aplicar la migración. Un índice limita 2027 a un reto por mes.
 - La referencia de evidencia valida nombre y existencia. Falta verificar el contenido real de los archivos. La RPC de administración `ttrail_evidence_orphans()` lista hasta 250 candidatos sin referencia en ambas ligas tras 24 horas. Repite el inventario inmediatamente antes de borrar y usa la API de Storage en una ventana sin escrituras. El inventario no borra archivos. No elimines directamente filas de `storage.objects`.
 - El frontend de T-Center todavía consume las vistas existentes y puede requerir paginación en clubes grandes. Verifica también la separación entre eventos oficiales, borradores y reservas con RLS real.
 - Quedan pendientes el ensayo en DEV de importación masiva con archivos sintéticos, la autenticación real, las políticas de descarga, y las altas e invitaciones. Usa un buzón de prueba y no eleves roles automáticamente.

@@ -17,7 +17,7 @@ curl -fsS https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/dist/umd/sup
 export NODE_PATH="$test_tools/node_modules"
 export TTRAIL_XLSX_PATH="$test_tools/xlsx.full.min.js"
 export TTRAIL_SUPABASE_PATH="$test_tools/supabase.min.js"
-node --test tests/retos-rankings.cjs
+node --test tests/retos-rankings.cjs tests/reglamento.cjs
 node tests/browser.cjs
 node tests/auth-browser.cjs
 ```
@@ -27,3 +27,5 @@ node tests/auth-browser.cjs
 - **Chromium autenticado** usa el cliente real de Supabase con respuestas HTTP sintéticas. Verifica la interfaz de OTP, dashboard, atleta inscrito y no inscrito, entrenador, administrador y limpieza al cerrar sesión. Todos los accesos del navegador a Supabase se interceptan. La entrega de correo, las políticas reales y Storage requieren validación en DEV.
 
 Los dos escenarios de Chromium sirven localmente las bibliotecas descargadas con TLS verificado. La conectividad directa de Chromium a jsDelivr y Supabase se comprueba por separado en el ensayo de despliegue.
+
+La suite de reglamento comprueba los siete totales de referencia, rachas, empates, publicación, permisos, duplicados, correcciones y atomicidad. Chromium autenticado simula las RPC para registro manual y archivos CSV y Excel. Para ensayar el calendario privado en PGlite, usa el mismo entorno de pruebas y ejecuta `TTRAIL_SEED=/ruta/privada/calendario-2027.sql node --test tests/reglamento.cjs`. Usa únicamente el SQL de confianza revisado. No copies el archivo al repositorio público.

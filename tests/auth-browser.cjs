@@ -31,14 +31,71 @@ async function serveFixtures(page, role, enrolled) {
   } else if (pathname === '/auth/v1/user') {
    json = user;
   } else if (pathname === '/rest/v1/ttrail_athletes') {
-   json = [{ id:fakeId, display_name:'Atleta sintético', sex:'H', season_size:'S', role, tcenter_enabled:enrolled }];
+   json = [{ id:fakeId, display_name:'Atleta sintético', sex:'H', role, tcenter_enabled:enrolled }];
+   if(role==='admin'&&!request.url().includes('id=eq.'))json.push(...[2,3].map(n=>({...json[0],display_name:'Álex',id:fakeId.slice(0,-1)+n})));
+  } else if(pathname==='/rest/v1/ttrail_challenges'){
+   json=['Tiempo','Distancia'].map((metric,i)=>({metric,month:i+1,season:2027,id:'c'+i,title:'Fixture '+i,published_at:'2020-01-01'}));
+  } else if(pathname==='/rest/v1/rpc/ttrail_admin_import_marks'){
+   const {p_rows,p_source,p_confirm}=request.postDataJSON();
+   assert.equal(role,'admin');
+   if(p_confirm){
+    assert.equal(p_rows[0].expected,80);
+    assert.deepEqual(p_rows.map(r=>r.mark),p_source==='manual'?[85]:[85,1500]);
+   }
+   json=p_rows.map((r,i)=>({...r,expected:i?null:80}));
   } else if (pathname === '/rest/v1/rpc/ttrail_retos_annual') {
-   json = [{ athlete_id:fakeId, display_name:'Atleta sintético', sex:'H', season_size:'S', participations:6,
-    best_streak:6, podium_points:30, streak_points:4, points:64, recognition:'Bronce', category_rank:1 }];
+   json = [{ athlete_id:fakeId, display_name:'Atleta sintético', sex:'H', participations:6,
+    best_streak:6, podium_points:30, streak_points:4, points:64, annual_bonus:0, participation_points:30, category_rank:1 }];
   }
   await route.fulfill({ json });
  });
  return calls;
+}
+
+async function testImport(page){
+ await page.locator('#adminNavBtn').click();
+ const preview=page.locator('#t27PreviewImport'),commit=page.locator('#t27CommitImport');
+ const panel=page.locator('#t27ImportPreview');
+ await page.locator('#markValue').fill('01:25');
+ await preview.click();
+ await panel.getByText('01:25').waitFor();
+ assert.match(await panel.innerText(),/01:20/);
+ page.once('dialog',d=>d.dismiss());
+ await commit.click();
+ assert.equal(await commit.isEnabled(),true);
+ page.once('dialog',d=>d.accept());
+ await commit.click();
+ await panel.getByText(/Marca aprobada/).waitFor();
+ const data=[['año','mes','atleta','resultado'],[2027,1,'  ATLETA  sintetico','1:25'],[2027,2,'Atleta sintético','1,5 km']];
+ await page.selectOption('#markSource','file');
+ async function upload(rows,excel=false){
+  const buffer=excel?Buffer.from(await page.evaluate(rows=>{
+   const book=XLSX.utils.book_new();
+   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),'Pruebas');
+   return Array.from(new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'})));
+  },rows)):Buffer.from(rows.map(row=>row.join(';')).join('\n'));
+  await page.setInputFiles('#t27ImportFile',{name:excel?'test.xlsx':'test.csv',mimeType:excel?'application/octet-stream':'text/csv',buffer});
+  await preview.click();
+ }
+ await upload([...data,data[1]]);
+ await panel.getByText(/duplicados/).waitFor();
+ assert.ok(await commit.isDisabled());
+ await upload([data[0],[2027,1,'Alex','1:22']]);
+ await panel.getByText(/Nombre ambiguo/).waitFor();
+ await panel.locator('select').selectOption({index:1});
+ await panel.getByText('01:22').waitFor();
+ for(const excel of [false,true]){
+  await page.setViewportSize({width:excel?390:1280,height:900});
+  await upload(data,excel);
+  await panel.getByText('1500 m').waitFor();
+  assert.match(await panel.innerText(),/01:25/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  page.once('dialog',d=>d.accept());
+  await commit.click();
+  await panel.getByText(/2 marcas aprobadas/).waitFor();
+ }
+ await page.setViewportSize({width:1280,height:900});
+ await page.evaluate(()=>go('inicio'));
 }
 
 (async () => {
@@ -56,7 +113,7 @@ async function serveFixtures(page, role, enrolled) {
    await page.locator('#ttrailOtp').fill('123456');
    await page.locator('#ttrailVerifyOtp').click();
    await page.waitForFunction(()=>document.getElementById('homeRetosPoints').textContent==='64');
-   assert.equal(await page.locator('#homeMedal').innerText(),'Bronce');
+   assert.equal(await page.locator('#homeBonus').innerText(),'0');
    assert.equal(await page.locator('#adminNavBtn').isVisible(),role==='admin');
    assert.equal(await page.locator('#tcNav').isVisible(),enrolled||role!=='athlete');
    if (enrolled||role!=='athlete') {
@@ -67,6 +124,8 @@ async function serveFixtures(page, role, enrolled) {
    } else {
     assert.equal(calls.includes('/rest/v1/ttrail_tc_annual'),false);
    }
+   if(role==='admin')await testImport(page);
+   assert.equal(await page.locator('#t27RankSize').count(),0);
    await page.locator('#ttrailSignOut').click();
    await page.locator('#ttrailEmail').waitFor();
    assert.equal(await page.locator('#ttrailEmail').inputValue(),'');
