@@ -25,7 +25,7 @@ async function serveFixtures(page, role, enrolled) {
    json = {};
   } else if (pathname === '/auth/v1/verify') {
    assert.equal(request.postDataJSON().token, '123456');
-   const exp = Math.floor(Date.now()/1000)+3600;
+   const exp = Math.floor((await page.evaluate(()=>Date.now()))/1000)+3600;
    const access_token = [encode({alg:'HS256',typ:'JWT'}),encode({sub:fakeId,exp,aud:'authenticated'}),'fixture'].join('.');
    json = { access_token, refresh_token:'fixture-refresh', token_type:'bearer', expires_in:3600, expires_at:exp, user };
   } else if (pathname === '/auth/v1/user') {
@@ -153,6 +153,39 @@ async function testImport(page){
 (async () => {
  const browser = await chromium.launch({executablePath:'/usr/bin/chromium', args:['--no-sandbox']});
  try {
+  for(const [role,started] of [['athlete',false],['athlete',true],['admin',false]]){
+   const page=await browser.newPage({viewport:{width:1280,height:900}});
+   page.setDefaultTimeout(7000);
+   await page.clock.setFixedTime(new Date(started?'2026-12-31T23:00:00Z':'2026-12-31T22:59:59Z'));
+   await serveFixtures(page,role,false);
+   const challenges=[1,2].map(month=>({id:'m'+month,month,season:2027,metric:'Tiempo',
+    title:month===1?'Reto enero':'Futuro privado',description:'Texto del mes '+month,
+    published_at:month===1?'2026-12-31T23:00:00Z':'2027-01-31T23:00:00Z'}));
+   await page.route(backend+'/rest/v1/ttrail_challenges*',r=>r.fulfill({json:challenges}));
+   await page.route(backend+'/rest/v1/rpc/ttrail_retos_annual',r=>r.fulfill({json:[]}));
+   await page.goto(origin);
+   await page.fill('#ttrailEmail',user.email);
+   await page.click('#ttrailSendOtp');
+   await page.fill('#ttrailOtp','123456');
+   await page.click('#ttrailVerifyOtp');
+   await page.waitForFunction(()=>document.getElementById('homeRetosPoints').textContent==='0');
+   assert.match(await page.innerText('#homeCurrentReto'),started?/Reto enero/:/1 de enero/);
+   await page.click('#homeCurrentReto button');
+   assert.equal(await page.locator('.month27').count(),12);
+   assert.equal(await page.locator('.month27.live').count(),Number(started));
+   assert.equal(await page.isVisible('#t27RankChallenge'),started);
+   assert.equal(await page.locator('#t27RankChallenge option').count(),Number(started));
+   assert.equal(await page.isVisible('#participation27'),false);
+   assert.doesNotMatch(await page.innerText('#retos'),/Sin registros/);
+   if(role==='athlete')assert.doesNotMatch(await page.innerHTML('#retos'),/Futuro privado|Texto del mes 2/);
+   else assert.equal(await page.locator('.month27.planned').count(),2);
+   for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Ancho '+width);
+    if(process.env.TTRAIL_PREVIEW&&role==='athlete')await page.screenshot({path:'/tmp/calendar-'+started+'-'+width+'.png'});
+   }
+   await page.close();
+  }
   for (const [role,enrolled] of [['athlete',false],['athlete',true],['coach',false],['admin',false]]) {
    const page = await browser.newPage({viewport:{width:1280,height:900}});
    page.setDefaultTimeout(7000);
