@@ -137,7 +137,10 @@ async function testImport(page){
   await form.locator('[type=submit]').click();
   await page.waitForFunction(()=>document.querySelector('#t27ManageAthlete [name=display_name]').value==='');
  }
- await page.evaluate(()=>go('retos'));
+ await page.click('[data-admin-tab=hist]');
+ await page.locator('[data-admin-section=hist]').getByRole('button',{name:'Histórico de 2026'}).click();
+ assert.ok(await page.isVisible('#liga'));
+ await page.click('#liga .light');
  await page.setViewportSize({width:390,height:850});
  const calendar=page.locator('#t27Challenges');
  assert.equal((await calendar.innerText()).split('Validación:').length,2);
