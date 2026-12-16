@@ -26,6 +26,8 @@ test('Reglamento 2027 · calendario, puntos, permisos y lotes',async t=>{
  `);
  const migrate=prefix=>db.exec(fs.readFileSync(dir+fs.readdirSync(dir).find(f=>f.startsWith(prefix)),'utf8'));
  for(const n of ['020001','020002','020006','040001','040001'])await migrate('202612'+n);
+ await migrate('202612160004');
+ const profile=async()=> (await rows('select ttrail_my_season_2027() as p'))[0].p;
  const seed=process.env.TTRAIL_SEED ? fs.readFileSync(process.env.TTRAIL_SEED,'utf8') : `
  select ttrail_internal.seed_retos_2027(jsonb_agg(jsonb_build_object(
  'month',i,'title','Prueba '||i,'description','Prueba',
@@ -47,6 +49,11 @@ test('Reglamento 2027 · calendario, puntos, permisos y lotes',async t=>{
  await db.exec(`reset role; update ttrail_challenges set published_at=now()-interval '1 day';
  alter table ttrail_challenges enable trigger ttrail_set_reto_publication;
  set role authenticated;`);
+ assert.equal((await profile()).rank,null);
+ assert.deepEqual((await profile()).history,[]);
+ await db.exec("set fixture.uid='unknown'");
+ await assert.rejects(profile(),/Acceso denegado/);
+ await db.exec("set fixture.uid='1'");
  const catalog=await rows("select * from ttrail_challenges order by month");
  const ids=(await rows("select md5(i::text)::uuid id from generate_series(1,9)i")).map(a=>a.id);
  const mark=(a,m,value)=>({athlete_id:ids[a-1],challenge_id:catalog[m-1].id,mark:value});
@@ -75,6 +82,33 @@ test('Reglamento 2027 · calendario, puntos, permisos y lotes',async t=>{
   await db.exec("set fixture.uid='admin'");
  }
  await db.exec("set fixture.uid='1'");
+ const leader=await profile();
+ assert.equal(leader.points,148);
+ assert.equal(leader.podiums,12);
+ assert.equal(leader.next_gap,null);
+ assert.equal(leader.history[2].total,32);
+ assert.equal(leader.history[11].gained,32);
+ assert.deepEqual(leader.breakdown,[60,60,8,20]);
+ await db.exec("set fixture.uid='5'");
+ const split=await profile();
+ assert.deepEqual(split.history.map(m=>m.month),[1,2,4,5]);
+ assert.equal(split.best,2);
+ assert.equal(split.next_gap,68);
+ assert.equal(split.podium_gap,80);
+ assert.equal(split.podiums,0);
+ assert.equal(split.points,20);
+ // Cambiar sólo el reloj en la base efímera. Mayo cuenta mientras junio siga abierto.
+ const source=fs.readFileSync(dir+'20261216000400_perfil_2027.sql','utf8');
+ for(const [date,expected] of [['2027-06-30',2],['2027-07-01',0]]){
+  await db.exec("reset role;drop function public.ttrail_my_season_2027();");
+  await db.exec(source.replace("(now() at time zone 'Europe/Madrid')::date","date '"+date+"'"));
+  await db.exec('set role authenticated');
+  assert.equal((await profile()).streak,expected);
+ }
+ await db.exec("reset role;drop function public.ttrail_my_season_2027();");
+ await migrate('202612160004');
+ await db.exec('set role authenticated');
+ await db.exec("set fixture.uid='1'");
  assert.equal((await annual(5)).points,20);
  assert.equal((await annual(1)).annual_bonus,20);
  assert.equal((await annual(1)).streak_points,8);
@@ -84,6 +118,12 @@ test('Reglamento 2027 · calendario, puntos, permisos y lotes',async t=>{
  await db.exec("set fixture.uid='admin'");
  for(const a of [6,8,7]){
   await send([mark(a,high,9)]);
+  await db.exec("set fixture.uid='1'");
+  await db.exec("set fixture.uid='"+a+"'");
+  const tied=await profile();
+  assert.equal(tied.history[0].category_rank,1);
+  assert.equal(tied.history[0].gained,10);
+  if(a===7)assert.equal(tied.next_gap,null);
   await db.exec("set fixture.uid='1'");
   assert.equal((await annual(a)).points,10);
   assert.equal((await annual(2)).points,a===6?122:121);
