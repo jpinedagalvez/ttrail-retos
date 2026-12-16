@@ -30,6 +30,7 @@ async function refresh(){
  const version=++refreshVersion;
  const {data:{user},error}=await sb.auth.getUser();
  if(version!==refreshVersion)return;
+ window.ttrailJoinNeeded=false;$('joinBox').hidden=true;
  const wasSignedIn=!!current;
  current=error?null:user;athlete=null;window.ttrailIsAdmin=false;
  window.ttrailCanAccessTcenter=false;
@@ -39,6 +40,7 @@ async function refresh(){
   for(const id of ['tcNav','tcMobileNav','adminMobileNav'])$(id).hidden=true;
   if(wasSignedIn){
    for(const id of ['ttrailEmail','ttrailOtp','ttrailTcEvidence','ttrailTcFile'])$(id).value='';
+   $('newAccount').checked=false;
    $('ttrailEmailShown').textContent='';
    $('ttrailOtpWrap').hidden=true;
   }
@@ -54,13 +56,16 @@ async function refresh(){
  for(const id of ['tcNav','tcMobileNav'])$(id).hidden=!window.ttrailCanAccessTcenter;
  $('adminMobileNav').hidden=!window.ttrailIsAdmin;
  if(!window.ttrailCanAccessTcenter&&['tcenter','tcmes'].includes(document.querySelector('.page.active')?.id))go('inicio');
- $('homeGreeting').textContent=athlete?'Hola, '+athlete.display_name+'. Tu temporada TTRAIL.':'Tu cuenta está activa. Un administrador debe darte de alta como atleta.';
+ $('homeGreeting').textContent=athlete?'Hola, '+athlete.display_name+'. Tu temporada TTRAIL.':'Completa el alta en esta página para acceder a la liga.';
  $('adminNavBtn')?.style.setProperty('display',athlete?.role==='admin'?'':'none');
  $('adminp').hidden=athlete?.role!=='admin';
  $('ttrailTcEntry').hidden=!athlete?.tcenter_enabled;
  $('tcProfileAction').disabled=!athlete?.tcenter_enabled;
  $('tcProfileAction').textContent=athlete?.tcenter_enabled?'Registrar actividad':'Pendiente de inscripción';
- if(!athlete)return;
+ if(!athlete){
+  window.ttrailJoinNeeded=true;window.dispatchEvent(new Event('ttrail:join'));
+  return;
+ }
  const [, ,tc]=await Promise.all([
   renderScores(),
   athlete.role==='admin'?renderQueue():Promise.resolve(),
@@ -71,7 +76,7 @@ async function refresh(){
 }
 $('ttrailSendOtp').onclick=async()=>{
  const email=$('ttrailEmail').value.trim();if(!email)return notify('Introduce tu email.');
- const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false}});
+ const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:$('newAccount').checked}});
  notify(error?error.message:'Comprueba tu correo. Introduce el código recibido.');if(!error)$('ttrailOtpWrap').hidden=false;
 };
 $('ttrailVerifyOtp').onclick=async()=>{
