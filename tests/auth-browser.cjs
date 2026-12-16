@@ -30,6 +30,14 @@ async function serveFixtures(page, role, enrolled) {
    json = { access_token, refresh_token:'fixture-refresh', token_type:'bearer', expires_in:3600, expires_at:exp, user };
   } else if (pathname === '/auth/v1/user') {
    json = user;
+  } else if(pathname==='/rest/v1/rpc/ttrail_my_season_2027'){
+   assert.deepEqual(request.postDataJSON(),{});
+   const empty=role==='coach';
+   json={name:'Atleta sintético',sex:'H',rank:empty?null:4,points:empty?0:24,best:empty?0:2,
+    podiums:empty?0:2,current_month:5,streak:empty?0:2,next_gap:empty?null:2,podium_gap:empty?null:2,
+    breakdown:empty?[0,0,0,0]:[20,4,0,0],published:empty?0:5,
+    history:empty?[]:[1,2,4,5].map((month,i)=>({month,title:'Reto '+month,metric:i?'Distancia':'Tiempo',
+     mark:i?1500:85,category_rank:[2,3,4,4][i],gained:[8,6,5,5][i],total:[8,14,19,24][i]}))};
   } else if(pathname==='/rest/v1/rpc/ttrail_admin_dashboard_2027'){
    assert.equal(role,'admin');
    json={as_of:'2027-02-05T13:12:00Z',profiles:22,recent:4,unused:324,requests:1,participants:12,approved:20,
@@ -314,6 +322,28 @@ async function testImport(page){
     assert.equal(calls.includes('/rest/v1/ttrail_tc_annual'),false);
    }
    assert.equal(await page.locator('header').evaluate(e=>e.offsetHeight),headerHeight);
+   await page.locator('header nav').getByRole('button',{name:'Mi perfil',exact:true}).click();
+   await page.locator('#personalSeason .season15').waitFor();
+   const panel=page.locator('#personalSeason');
+   if(role==='coach'){
+    assert.match(await panel.innerText(),/0 de 12/);
+    assert.equal(await panel.locator('.seasonChart').count(),0);
+   }else{
+    assert.match(await panel.innerText(),/33 %/);
+    assert.match(await panel.innerText(),/1 mes más/);
+    assert.match(await panel.innerText(),/01:25/);
+    assert.match(await panel.innerText(),/1500 m/);
+    assert.match(await panel.innerText(),/2 puntos de igualar el podio/);
+    assert.equal(await panel.locator('li').count(),4);
+    assert.deepEqual((await panel.locator('.seasonMonth b').allTextContents()).slice(0,6),['8','14','14','19','24','—']);
+   }
+   for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Ancho de perfil '+width);
+    if(process.env.TTRAIL_PREVIEW&&role==='athlete'&&!enrolled)await page.screenshot({path:'/tmp/profile-'+width+'.png',fullPage:true});
+   }
+   await page.setViewportSize({width:1280,height:900});
+   await page.locator('header nav').getByRole('button',{name:'Inicio',exact:true}).click();
    if(role==='admin')await testImport(page);
    else assert.ok(!calls.includes('/rest/v1/rpc/ttrail_admin_dashboard_2027'));
    assert.equal(await page.locator('#t27RankSize').count(),0);
@@ -322,6 +352,7 @@ async function testImport(page){
    assert.equal(await page.locator('#ttrailEmail').inputValue(),'');
    assert.equal(await page.locator('#ttrailEmailShown').textContent(),'');
    await page.waitForFunction(()=>!document.querySelector('#dashboardData').childElementCount);
+   await page.waitForFunction(()=>!document.querySelector('#personalSeason').childElementCount);
    assert.equal(await page.locator('#homeRetosPoints').innerText(),'—');
    assert.equal(await page.locator('#adminNavBtn').isVisible(),false);
    assert.equal(await page.locator('#tcNav').isVisible(),false);
