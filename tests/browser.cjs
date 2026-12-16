@@ -41,7 +41,7 @@ const assert=require('node:assert/strict');
  await page.evaluate(()=>go('tcenter'));assert.equal(await page.locator('#inicio').isVisible(),true);
  await page.evaluate(()=>go('adminp'));assert.equal(await page.locator('#inicio').isVisible(),true);
  await page.evaluate(()=>{ttrailOtpWrap.hidden=false;ttrailOtp.value='12345';ttrailVerifyOtp.click()});
- assert.match(await page.locator('#ttrailAuthStatus').innerText(),/seis dígitos/);
+ assert.match(await page.locator('#ttrailAuthStatus').innerText(),/código numérico completo/);
  await page.setViewportSize({width:390,height:900});
  await page.locator('header .menu').click();
  await page.locator('.mnav').getByText('Mi perfil',{exact:true}).click();

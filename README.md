@@ -1,10 +1,9 @@
-# TTRAIL Retos MVP
+# TTRAIL Retos
 
-Prototipo estático de TTRAIL Retos preparado para GitHub Pages.
+Aplicación estática para GitHub Pages. El histórico de 2026 se conserva en el navegador. Las ligas de 2027 utilizan Supabase para autenticación, datos y puntuaciones.
 
-## Publicación
+- [Reglamento 2027, importaciones, despliegue y reversión](docs/reglamento-2027.md)
+- [Pruebas locales](tests/README.md)
+- [Piloto y validación de T-Center](docs/piloto-2027.md)
 
-En GitHub: Settings → Pages → Deploy from a branch → main → /(root).
-
-La aplicación no usa base de datos. Los cambios realizados desde Administración
-se guardan en el localStorage del navegador.
+Mantén el calendario oficial privado fuera de la raíz publicada.

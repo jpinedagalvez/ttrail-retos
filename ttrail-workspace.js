@@ -23,12 +23,12 @@ async function load(){
  const {data:{user}}=await sb.auth.getUser();
  if(version!==loadVersion)return;
  state.user=user;
- if(!user){root.hidden=true;el('homeCurrentReto').hidden=true;el('homeCurrentRetoTitle').textContent='';state.profile=null;state.athletes=[];state.challenges=[];state.events=[];for(const id of ['t27Athletes','t27AthleteIds','t27Reviews','t27Own','t27Ranking','t27Participation','t27AnnualRetos','t27AthleteSelect','t27ManageSelect','t27DrawAudit'])el(id).replaceChildren();for(const panel of document.querySelectorAll('.ttrail-account-panel')){
+ if(!user){root.hidden=true;el('homeCurrentReto').hidden=true;el('homeCurrentRetoTitle').textContent='';state.profile=null;state.athletes=[];state.challenges=[];state.events=[];for(const id of ['t27Athletes','markAthlete','t27ImportChallenge','myPoints','homeBreakdown','t27Challenges','t27RankChallenge','t27Reviews','t27Own','t27Ranking','t27Participation','t27AnnualRetos','t27AthleteSelect','t27ManageSelect','t27DrawAudit'])el(id).replaceChildren();for(const panel of document.querySelectorAll('.ttrail-account-panel')){
    panel.hidden=true;
    for(const form of panel.querySelectorAll('form'))form.reset();
   }
   for(const status of document.querySelectorAll('[data-t27-status]'))status.textContent='';
-  el('t27ImportFile').value='';
+  el('t27ImportFile').value='';el('markValue').value='';
   resetImport();return;}
  const {data:profile}=await sb.from('ttrail_athletes').select('id,role,tcenter_enabled').eq('id',user.id).maybeSingle();
  if(version!==loadVersion)return;
@@ -51,29 +51,36 @@ async function load(){
 }
 async function loadAthletes(){
  const version=loadVersion;
- const {data,error}=await sb.from('ttrail_athletes').select('id,display_name,sex,season_size,tcenter_enabled,role').order('display_name');
- if(version!==loadVersion)return;
- if(error)return msg(error.message,true);
- state.athletes=data||[];
- el('t27Athletes').innerHTML=state.profile?.role!=='admin'?'':table(state.athletes.map(a=>'<tr>'+cell(a.display_name)+cell(a.sex||'—')+cell(a.season_size||'—')+cell(a.tcenter_enabled?'Sí':'No')+cell(a.role)+'</tr>'),['Atleta','Sexo','Talla','T-Center','Rol']);
+ const data=[];
+ for(let offset=0;;offset+=250){
+  const {data:page,error}=await sb.from('ttrail_athletes').select('id,display_name,sex,tcenter_enabled,role')
+   .order('display_name').order('id').range(offset,offset+249);
+  if(version!==loadVersion)return;
+  if(error)return msg(error.message,true);
+  data.push(...page);
+  if(page.length<250)break;
+ }
+ state.athletes=data;resetImport();
+ el('t27Athletes').innerHTML=state.profile?.role!=='admin'?'':table(state.athletes.map(a=>'<tr>'+cell(a.display_name)+cell(a.sex||'—')+cell(a.tcenter_enabled?'Sí':'No')+cell(a.role)+'</tr>'),['Atleta','Sexo','T-Center','Rol']);
  const options=state.athletes.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name)+'</option>').join('');
  el('t27AthleteSelect').innerHTML=['admin','coach'].includes(state.profile?.role)?state.athletes.filter(a=>a.tcenter_enabled).map(a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name)+'</option>').join(''):'';
- if(state.profile?.role==='admin'){el('t27ManageSelect').innerHTML='<option value="">Nuevo atleta</option>'+options;el('t27AthleteIds').innerHTML=table(state.athletes.map(a=>'<tr>'+cell(a.display_name)+cell(a.id)+'</tr>'),['Atleta','Identificador CSV']);}
+ if(state.profile?.role==='admin'){el('t27ManageSelect').innerHTML='<option value="">Nuevo atleta</option>'+options;el('markAthlete').innerHTML=state.athletes.map(optionFor).join('');}
 }
 async function loadChallenges(){
  const version=loadVersion;
  const {data,error}=await sb.from('ttrail_challenges').select('id,title,description,season,month,metric,published_at').eq('season',2027).order('month');
  if(version!==loadVersion)return;
  if(error)return msg(error.message,true);
- state.challenges=data||[];resetImport();
+ state.challenges=(data||[]).filter(c=>state.profile?.role==='admin'||new Date(c.published_at)<=new Date());resetImport();
  const date=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',month:'numeric',year:'numeric'}).formatToParts(new Date());
  const datePart=type=>Number(date.find(part=>part.type===type)?.value);
  const current=state.challenges.find(c=>c.season===datePart('year')&&c.month===datePart('month')&&new Date(c.published_at)<=new Date());
- el('homeCurrentRetoTitle').textContent=current?.title||'Todavía no hay un reto publicado para este mes.';
+ el('homeCurrentRetoTitle').textContent=current?current.title+' · '+current.description:'Todavía no hay un reto publicado para este mes.';
  el('homeCurrentReto').hidden=!state.profile;
- el('t27ImportChallenge').innerHTML=state.challenges.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title)+'</option>').join('');
- el('t27ChallengeSelect').innerHTML=state.challenges.filter(c=>new Date(c.published_at)<=new Date()).map(c=>'<option value="'+esc(c.id)+'">'+esc(months[c.month]+' · '+c.title)+'</option>').join('');
- el('t27Challenges').innerHTML=table(state.challenges.map(c=>'<tr>'+cell(months[c.month])+cell(c.title)+cell(c.metric)+cell(new Date(c.published_at)>new Date()?'Programado':'Publicado')+'</tr>'),['Mes','Reto','Métrica','Publicación']);
+ el('t27ImportChallenge').innerHTML=state.challenges.filter(c=>new Date(c.published_at)<=new Date()).map(c=>'<option value="'+esc(c.id)+'">'+esc(months[c.month]+' · '+c.title)+'</option>').join('');
+
+ updateUnit();
+ el('t27Challenges').innerHTML=table(state.challenges.map(c=>'<tr>'+cell(months[c.month])+cell(c.title)+cell(c.metric)+cell(c.description)+cell(new Date(c.published_at)>new Date()?'Programado':'Publicado')+'</tr>'),['Mes','Reto','Métrica','Indicaciones','Publicación']);
  await Promise.all([loadChallengeRanking(),loadParticipation()]);
 }
 async function loadEvents(){
@@ -92,7 +99,7 @@ async function loadOwn(){
  if(version!==loadVersion)return;
  if(tc.error||ch.error)return msg((tc.error||ch.error).message,true);
  const names=new Map(state.challenges.map(c=>[c.id,c.title]));
- el('t27Own').innerHTML=table([...(tc.data||[]).map(e=>'<tr>'+cell(e.activity_date)+cell(kindNames[e.kind]||e.kind)+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>'),...(ch.data||[]).map(e=>'<tr>'+cell(names.get(e.challenge_id)||'Reto')+cell(e.mark)+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>')],['Fecha / reto','Actividad / marca','Estado']);
+ el('t27Own').innerHTML=table([...(tc.data||[]).map(e=>'<tr>'+cell(e.activity_date)+cell(kindNames[e.kind]||e.kind)+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>'),...(ch.data||[]).map(e=>'<tr>'+cell(names.get(e.challenge_id)||'Reto')+cell(displayMark(e.challenge_id,e.mark))+cell(({pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado'})[e.status]||e.status)+'</tr>')],['Fecha / reto','Actividad / marca','Estado']);
 }
 async function loadReviews(){
  const version=loadVersion;
@@ -101,7 +108,7 @@ async function loadReviews(){
  if(tc.error||ch.error)return msg((tc.error||ch.error).message,true);
  const names=new Map(state.athletes.map(a=>[a.id,a.display_name]));
  const challenges=new Map(state.challenges.map(c=>[c.id,c.title]));
- const rows=[...(tc.data||[]).map(e=>({table:'ttrail_tc_entries',...e,detail:e.activity_date+' · '+(kindNames[e.kind]||e.kind)+(e.distance_km!=null?' · '+e.distance_km+' km':'')+(e.elevation_m!=null?' · +'+e.elevation_m+' m':'')})),...(ch.data||[]).map(e=>({table:'ttrail_challenge_entries',...e,detail:(challenges.get(e.challenge_id)||'Reto')+' · '+e.mark}))];
+ const rows=[...(tc.data||[]).map(e=>({table:'ttrail_tc_entries',...e,detail:e.activity_date+' · '+(kindNames[e.kind]||e.kind)+(e.distance_km!=null?' · '+e.distance_km+' km':'')+(e.elevation_m!=null?' · +'+e.elevation_m+' m':'')})),...(ch.data||[]).map(e=>({table:'ttrail_challenge_entries',...e,detail:(challenges.get(e.challenge_id)||'Reto')+' · '+displayMark(e.challenge_id,e.mark)}))];
  const target=el('t27Reviews');target.replaceChildren();
  if(!rows.length){target.textContent='No hay registros pendientes.';return;}
  for(const r of rows){
@@ -132,7 +139,7 @@ async function loadChallengeRanking(){
  const challengeId=selector.value;
  selector.innerHTML=state.challenges
   .filter(c=>new Date(c.published_at)<=new Date())
-  .map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title)+'</option>').join('');
+  .map(c=>'<option value="'+esc(c.id)+'">'+esc(months[c.month]+' · '+c.title)+'</option>').join('');
  if([...selector.options].some(option=>option.value===challengeId))selector.value=challengeId;
  const chosen=selector.value;
  if(!chosen){target.textContent='Todavía no hay retos publicados.';return;}
@@ -141,9 +148,9 @@ async function loadChallengeRanking(){
  try{
   const rows=await rankingPages('ttrail_retos_monthly',{p_challenge:chosen});
   if(user!==state.user||chosen!==selector.value)return;
-  const size=el('t27RankSize').value,sex=el('t27RankSex').value;
-  const filtered=rows.filter(row=>(size==='all'||row.season_size===size)&&(sex==='all'||row.sex===sex));
-  target.innerHTML=table(filtered.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(row.season_size)+cell(row.mark)+'</tr>'),['Puesto en categoría','Atleta','Sexo','Talla','Marca']);
+  const sex=el('t27RankSex').value;
+  const filtered=rows.filter(row=>(sex==='all'||row.sex===sex));
+  target.innerHTML=table(filtered.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(displayMark(chosen,row.mark))+'</tr>'),['Puesto en categoría','Atleta','Sexo','Marca']);
  }catch(error){
   if(user===state.user&&chosen===selector.value)target.textContent='No se pudo consultar la clasificación.';
  }
@@ -163,13 +170,14 @@ async function loadParticipation(){
  }
  if(user!==state.user)return;
  const participation=[...rows].sort((a,b)=>b.participations-a.participations||b.best_streak-a.best_streak);
- el('t27Participation').innerHTML=table(participation.map(row=>'<tr>'+cell(row.display_name)+cell(row.participations)+cell(row.best_streak)+cell(row.recognition||'—')+'</tr>'),['Atleta','Meses con resultado','Mejor racha','Reconocimiento']);
- el('t27AnnualRetos').innerHTML=table(rows.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(row.season_size)+cell(row.participations*5)+cell(row.podium_points)+cell(row.streak_points)+cell(row.points)+'</tr>'),['Puesto categoría','Atleta','Sexo','Talla','Participación','Podios','Constancia','Total']);
+ el('t27Participation').innerHTML=table(participation.map(row=>'<tr>'+cell(row.display_name)+cell(row.participations)+cell(row.best_streak)+'</tr>'),['Atleta','Meses con resultado','Mejor racha']);
+ el('t27AnnualRetos').innerHTML=table(rows.map(row=>'<tr>'+cell(row.category_rank)+cell(row.display_name)+cell(row.sex)+cell(row.participation_points)+cell(row.podium_points)+cell(row.streak_points)+cell(row.annual_bonus)+cell(row.points)+'</tr>'),['Puesto categoría','Atleta','Sexo','Participación','Podios','Rachas','Bonus anual','Total']);
  const own=rows.find(row=>row.athlete_id===user?.id);
  el('homeChallenges').textContent=own?.participations??0;
  el('homeRetosPoints').textContent=own?.points??0;
  el('homeStreak').textContent=(own?.best_streak??0)+' meses';
- el('homeMedal').textContent=own?.recognition||'—';
+ el('homeBonus').textContent=own?.annual_bonus??0;
+ el('homeBreakdown').textContent=el('myPoints').textContent=own?pointsSummary(own):'Sin marcas aprobadas.';
  el('homeChallengeRank').textContent=own?'#'+own.category_rank:'—';
 }
 async function submit(form,tableName,payload,after){
@@ -181,27 +189,164 @@ async function submit(form,tableName,payload,after){
 }
 el('t27NewAthlete').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target, email=f.elements.namedItem('email').value.trim().toLowerCase();
- const {data,error}=await sb.rpc('ttrail_admin_register_existing_user',{p_email:email,p_name:f.elements.namedItem('display_name').value.trim(),p_sex:f.elements.namedItem('sex').value,p_size:f.elements.namedItem('season_size').value,p_tcenter:f.elements.namedItem('tcenter_enabled').checked,p_role:f.elements.namedItem('role').value});
+ const {data,error}=await sb.rpc('ttrail_admin_register_existing_user',{p_email:email,p_name:f.elements.namedItem('display_name').value.trim(),p_sex:f.elements.namedItem('sex').value,p_tcenter:f.elements.namedItem('tcenter_enabled').checked,p_role:f.elements.namedItem('role').value});
  if(error)return msg(error.message,true);
  msg(data?'Atleta actualizado.':'No se encontró una cuenta de acceso para ese email. Primero debe existir en Supabase Auth.');
  if(data){f.reset();await loadAthletes();}
 };
 el('t27ManualAttendance').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;await submit(f,'ttrail_tc_entries',{athlete_id:f.elements.namedItem('athlete_id').value,kind:f.elements.namedItem('kind').value,activity_date:f.elements.namedItem('activity_date').value,submitted_by:state.user.id},state.profile?.role==='admin'?loadReviews:null)};
-el('t27NewChallenge').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;const month=Number(f.elements.namedItem('month').value);await submit(f,'ttrail_challenges',{season:2027,month,title:f.elements.namedItem('title').value.trim(),description:f.elements.namedItem('description').value.trim(),metric:f.elements.namedItem('metric').value},loadChallenges)};
+
 el('t27NewEvent').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;await submit(f,'ttrail_events',{event_date:f.elements.namedItem('event_date').value,title:f.elements.namedItem('title').value.trim(),kind:f.elements.namedItem('kind').value,official:f.elements.namedItem('official').checked},loadEvents)};
-el('t27NewResult').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;await submit(f,'ttrail_challenge_entries',{athlete_id:state.user.id,challenge_id:f.elements.namedItem('challenge_id').value,mark:Number(f.elements.namedItem('mark').value),evidence_url:f.elements.namedItem('evidence_url').value.trim()||null},loadOwn)};
+
 el('t27NewEventEntry').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;const e=state.events.find(x=>x.id===f.elements.namedItem('event_id').value);if(!e)return msg('Selecciona un evento oficial.',true);await submit(f,'ttrail_tc_entries',{athlete_id:state.user.id,event_id:e.id,activity_date:e.event_date,kind:e.kind,evidence_url:f.elements.namedItem('evidence_url').value.trim()||null},loadOwn)};
-el('t27RankChallenge').onchange=loadChallengeRanking;el('t27RankSize').onchange=loadChallengeRanking;el('t27RankSex').onchange=loadChallengeRanking;
+el('t27RankChallenge').onchange=loadChallengeRanking;el('t27RankSex').onchange=loadChallengeRanking;
 const manage=el('t27ManageAthlete'),field=n=>manage.elements.namedItem(n);
 async function adminCall(body){const {data,error}=await sb.functions.invoke('ttrail-admin-athletes',{body});if(error){let detail;try{detail=await error.context?.json()}catch{}throw Error(detail?.error||error.message);}return data;}
-el('t27ManageSelect').onchange=()=>{const a=state.athletes.find(a=>a.id===field('id').value);field('email').disabled=!!a;field('email').value='';field('display_name').value=a?.display_name||'';field('sex').value=a?.sex||'H';field('season_size').value=a?.season_size||'XS';field('tcenter_enabled').checked=!!a?.tcenter_enabled;};
-manage.onsubmit=async e=>{e.preventDefault();const button=manage.querySelector('[type=submit]');button.disabled=true;try{const id=field('id').value;await adminCall({action:id?'edit':'create',id,email:field('email').value,display_name:field('display_name').value,sex:field('sex').value,season_size:field('season_size').value,tcenter_enabled:field('tcenter_enabled').checked});msg('Perfil guardado.');await loadAthletes();manage.reset();field('email').disabled=false;}catch(e){msg(e.message,true)}finally{button.disabled=false}};
+el('t27ManageSelect').onchange=()=>{const a=state.athletes.find(a=>a.id===field('id').value);field('email').disabled=!!a;field('email').value='';field('display_name').value=a?.display_name||'';field('sex').value=a?.sex||'H';field('tcenter_enabled').checked=!!a?.tcenter_enabled;};
+manage.onsubmit=async e=>{e.preventDefault();const button=manage.querySelector('[type=submit]');button.disabled=true;try{const id=field('id').value;await adminCall({action:id?'edit':'create',id,email:field('email').value,display_name:field('display_name').value,sex:field('sex').value,tcenter_enabled:field('tcenter_enabled').checked});msg('Perfil guardado.');await loadAthletes();manage.reset();field('email').disabled=false;}catch(e){msg(e.message,true)}finally{button.disabled=false}};
 el('t27Invite').onclick=async()=>{const id=field('id').value;if(!id)return msg('Selecciona un atleta registrado.',true);const a=state.athletes.find(a=>a.id===id);if(!confirm('¿Enviar código de acceso a '+a.display_name+'?'))return;el('t27Invite').disabled=true;try{const data=await adminCall({action:'invite',id});msg(data.message)}catch(e){msg(e.message,true)}finally{el('t27Invite').disabled=false}};
-let importRows=null;
-function resetImport(){importRows=null;el('t27CommitImport').disabled=true;el('t27ImportPreview').textContent='';}
-el('t27ImportFile').onchange=resetImport;el('t27ImportChallenge').onchange=resetImport;
-el('t27PreviewImport').onclick=async()=>{resetImport();try{const file=el('t27ImportFile').files[0],challenge=el('t27ImportChallenge').value;if(!file||!challenge)throw Error('Selecciona archivo y reto.');if(file.size>500000)throw Error('Archivo demasiado grande.');const lines=(await file.text()).replace(/^\uFEFF/,'').trim().split(/\r?\n/);if(lines.shift()?.trim()!=='athlete_id;mark')throw Error('Cabecera esperada: athlete_id;mark');if(!lines.length||lines.length>500)throw Error('Entre 1 y 500 filas.');const seen=new Set(),rows=[];for(let i=0;i<lines.length;i++){const parts=lines[i].split(';'),id=parts[0]?.trim(),raw=parts[1]?.trim(),mark=Number(raw?.replace(',','.'));if(parts.length!==2||!state.athletes.some(a=>a.id===id)||!raw||!Number.isFinite(mark)||mark<=0||seen.has(id))throw Error('Fila '+(i+2)+': atleta, marca o duplicado inválido.');seen.add(id);rows.push({athlete_id:id,challenge_id:challenge,mark})}importRows=rows;el('t27ImportPreview').innerHTML=table(rows.map(r=>'<tr>'+cell(state.athletes.find(a=>a.id===r.athlete_id).display_name)+cell(r.mark)+'</tr>'),['Atleta','Marca']);el('t27CommitImport').disabled=false;}catch(e){msg(e.message,true)}};
-el('t27CommitImport').onclick=async()=>{if(!importRows||!confirm('¿Importar '+importRows.length+' marcas pendientes?'))return;el('t27CommitImport').disabled=true;const {data,error}=await sb.rpc('ttrail_admin_import_marks',{p_rows:importRows});if(error){msg(error.message,true);el('t27CommitImport').disabled=false;return;}msg(data+' marcas importadas.');resetImport();await loadReviews();};
+function pointsSummary(row){
+ return 'Participación '+row.participation_points+' · Podios '+row.podium_points+
+  ' · Rachas '+row.streak_points+' · Bonus anual '+row.annual_bonus+' · Total '+row.points;
+}
+const normalizeName=value=>String(value).normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
+const optionFor=a=>'<option value="'+esc(a.id)+'">'+esc(a.display_name+' · '+a.sex+' · '+a.id.slice(-6))+'</option>';
+const reto=id=>state.challenges.find(c=>c.id===id);
+function displayMark(id,value){
+ const metric=reto(id)?.metric;
+ if(metric!=='Tiempo')return value+({Distancia:' m','Desnivel +':' m+',Participantes:' participantes'}[metric]||'');
+ const ms=Math.round(value*1000);
+ const parts=[Math.floor(ms/60000)%60,Math.floor(ms/1000)%60];
+ if(ms>=3600000)parts.unshift(Math.floor(ms/3600000));
+ return parts.map(n=>String(n).padStart(2,'0')).join(':')+(ms%1000?','+String(ms%1000).padStart(3,'0'):'');
+}
+function parseMark(metric,raw){
+ const text=String(raw).trim().toLowerCase().replace(',','.');
+ let n;
+ if(metric==='Tiempo'){
+  if(/^\d+(:[0-5]\d){1,2}(\.\d{1,3})?$/.test(text))
+   n=text.split(':').reduce((total,part)=>total*60+Number(part),0);
+  else if(/^\d+(\.\d{1,3})?\s*s?$/.test(text))n=parseFloat(text);
+ }else if(metric==='Participantes'){
+  if(/^\d+$/.test(text))n=Number(text);
+ }else if(/^\d+(\.\d{1,3})?\s*(km|m\+?)?$/.test(text)){
+  n=parseFloat(text)*(text.endsWith('km')?1000:1);
+ }
+ if(!(n>=0.001&&n<=1e8))throw Error('Resultado inválido para '+metric);
+ return Number(n.toFixed(3));
+}
+let revision=0,preview=null;
+const panel=el('t27ImportPreview'),commit=el('t27CommitImport');
+function resetImport(){
+ revision++;preview=null;commit.disabled=true;panel.replaceChildren();
+}
+function updateUnit(){
+ const metric=reto(el('t27ImportChallenge').value)?.metric;
+ el('markUnit').textContent=({Tiempo:'Tiempo (mm:ss, h:mm:ss o segundos)',Participantes:'Número de participantes',
+  Distancia:'Distancia (m o km)','Desnivel +':'Desnivel acumulado (m+)'}[metric]||'Resultado');
+}
+for(const id of ['markSource','markAthlete','markYear','markValue','t27ImportChallenge','t27ImportFile']){
+ el(id).oninput=resetImport;
+ el(id).onchange=()=>{
+  resetImport();updateUnit();
+  el('manualFields').hidden=el('markSource').value!=='manual';
+  el('fileFields').hidden=!el('manualFields').hidden;
+ };
+}
+async function readFile(file){
+ if(!file||!(/\.(csv|xlsx?)$/i.test(file.name)))throw Error('Selecciona un CSV o Excel.');
+ if(file.size>5000000)throw Error('El archivo supera 5 MB.');
+ const csv=/\.csv$/i.test(file.name);
+ const book=csv?XLSX.read(await file.text(),{type:'string',raw:true,FS:';'}):
+  XLSX.read(await file.arrayBuffer(),{type:'array',cellNF:true});
+ const sheet=book.Sheets[book.SheetNames[0]];
+ if(!sheet?.['!ref'])throw Error('Hoja vacía.');
+ const range=XLSX.utils.decode_range(sheet['!ref']);
+ if(range.e.c>3||range.e.r>500||range.s.r||range.s.c)throw Error('Usa A1:D501 con la cabecera en la primera fila.');
+ const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:true});
+ if(rows.shift()?.map(normalizeName).join(';')!=='ano;mes;atleta;resultado')throw Error('Usa la cabecera año;mes;atleta;resultado.');
+ return rows.map((row,i)=>{
+  const cell=sheet['D'+(i+2)];
+  if(cell?.f)throw Error('Fila '+(i+2)+': sustituye la fórmula por su valor.');
+  if(cell?.t==='n'&&XLSX.SSF.is_date(cell.z||'')){
+   if(cell.v<0||cell.v>=1)throw Error('Fila '+(i+2)+': usa tiempo como texto.');
+   row[3]=(cell.v*86400).toFixed(3)+'s';
+  }
+  return {row,line:i+2};
+ }).filter(x=>x.row.some(v=>String(v).trim()));
+}
+async function validateBatch(items,source,version){
+ if(version!==revision)return;
+ commit.disabled=true;preview=null;panel.replaceChildren();
+ const seen=new Set(),rows=[];
+ for(const item of items){
+  const [year,month,name,raw]=item.row;
+  try{
+   if(item.row.length!==4||String(year).trim()!=='2027'||!/^\d{1,2}$/.test(String(month).trim()))throw Error('Revisa año, mes y columnas.');
+   const c=state.challenges.find(c=>c.month===Number(month)&&new Date(c.published_at)<=new Date());
+   if(!c)throw Error('Mes sin reto publicado.');
+   const matches=state.athletes.filter(a=>item.id?a.id===item.id:normalizeName(a.display_name)===normalizeName(name));
+   if(!matches.length)throw Error('Atleta desconocido: '+name);
+   if(matches.length>1){
+    const label=document.createElement('label');
+    label.textContent='Fila '+item.line+' · Nombre ambiguo: '+name;
+    const select=document.createElement('select');
+    select.innerHTML='<option value="">Elige atleta</option>'+matches.map(optionFor).join('');
+    select.onchange=()=>{if(select.value){item.id=select.value;validateBatch(items,source,version)}};
+    label.append(select);panel.append(label);continue;
+   }
+   const key=matches[0].id+c.id;
+   if(seen.has(key))throw Error('Atleta y mes duplicados.');
+   seen.add(key);
+   rows.push({athlete_id:matches[0].id,challenge_id:c.id,mark:parseMark(c.metric,raw)});
+  }catch(e){
+   const p=document.createElement('p');p.textContent='Fila '+item.line+' · '+e.message;panel.append(p);
+  }
+ }
+ if(rows.length!==items.length)return;
+ try{
+  const {data,error}=await sb.rpc('ttrail_admin_import_marks',{p_rows:rows,p_source:source,p_confirm:false});
+  if(version!==revision)return;
+  if(error)throw error;
+  panel.innerHTML=table(data.map(r=>{
+   const a=state.athletes.find(a=>a.id===r.athlete_id),c=reto(r.challenge_id);
+   return '<tr>'+cell(a.display_name+' · '+a.id.slice(-6))+cell(months[c.month]+' · '+c.title)+
+    cell(r.expected==null?'Alta':displayMark(c.id,r.expected))+cell(displayMark(c.id,r.mark))+'</tr>';
+  }),['Atleta','Reto','Anterior','Nuevo']);
+  preview={p_rows:data,p_source:source};commit.disabled=false;
+ }catch(e){if(version===revision)panel.textContent=e.message}
+}
+el('t27PreviewImport').onclick=async()=>{
+ resetImport();
+ const version=revision;
+ try{
+  let source=el('markSource').value,items;
+  if(source==='manual'){
+   const c=reto(el('t27ImportChallenge').value);
+   if(!c)throw Error('No hay retos publicados.');
+   items=[{id:el('markAthlete').value,line:1,row:[el('markYear').value,c.month,'',el('markValue').value]}];
+  }else{
+   const file=el('t27ImportFile').files[0];
+   items=await readFile(file);
+   if(source==='file')source=/\.csv$/i.test(file.name)?'csv':'excel';
+  }
+  if(!items.length||items.length>500)throw Error('Se admiten entre 1 y 500 marcas.');
+  await validateBatch(items,source,version);
+ }catch(e){if(version===revision)panel.textContent=e.message}
+};
+commit.onclick=async()=>{
+ if(!preview)return;
+ const changes=preview.p_rows.filter(r=>r.expected!=null).length;
+ if(!confirm('¿Confirmas las capturas y la aprobación de '+preview.p_rows.length+' marcas? Se corregirán '+changes+' resultados existentes.'))return;
+ const version=revision;
+ commit.disabled=true;
+ const {data,error}=await sb.rpc('ttrail_admin_import_marks',{...preview,p_confirm:true});
+ if(version!==revision)return;
+ resetImport();
+ if(error){panel.textContent=error.message;return}
+ panel.textContent=data.length===1?'Marca aprobada y registrada.':data.length+' marcas aprobadas y registradas.';
+ await Promise.all([loadChallengeRanking(),loadParticipation(),loadOwn()]);
+};
 const drawForm=el('t27Draw');
 async function loadDrawAudit(){
  const user=state.user;

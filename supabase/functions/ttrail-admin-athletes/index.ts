@@ -14,7 +14,7 @@ Deno.serve(async(req)=>{
  if(actorError||actor?.role!=='admin')return reply({error:'Acceso restringido'},403);
  const p=await req.json();
  if(p.action==='list'){
- const {data,error}=await db.from('ttrail_athletes').select('id,display_name,sex,season_size,tcenter_enabled,role').order('display_name');
+ const {data,error}=await db.from('ttrail_athletes').select('id,display_name,sex,tcenter_enabled,role').order('display_name');
  if(error)throw error;
  return reply({athletes:data});
  }
@@ -30,8 +30,8 @@ Deno.serve(async(req)=>{
  }
  if(p.action!=='create'&&p.action!=='edit')return reply({error:'Acción inválida'},400);
  const name=typeof p.display_name==='string'?p.display_name.trim():'';
- if(name.length<2||name.length>120||!['H','M'].includes(p.sex)||!['XS','S','M'].includes(p.season_size)||typeof p.tcenter_enabled!=='boolean')return reply({error:'Datos inválidos'},400);
- const fields={display_name:name,sex:p.sex,season_size:p.season_size,tcenter_enabled:p.tcenter_enabled};
+ if(name.length<2||name.length>120||!['H','M'].includes(p.sex)||typeof p.tcenter_enabled!=='boolean')return reply({error:'Datos inválidos'},400);
+ const fields={display_name:name,sex:p.sex,tcenter_enabled:p.tcenter_enabled};
  if(p.action==='edit'){
  const {data,error}=await db.from('ttrail_athletes').update(fields).eq('id',p.id).select('id').single();
  if(error||!data)return reply({error:'No se pudo actualizar el atleta'},400);
