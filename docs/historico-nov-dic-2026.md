@@ -5,7 +5,7 @@ Destino en Supabase: `public.ttrail_historical_results`.
 
 ## Importados en base de datos
 - Noviembre: 9 marcas; clasificación copiada del 22/11; Joan confirma ganadores Nicholas Kelly e Irene el 01/12.
-- Diciembre: 7 marcas después de la revisión de capturas; seis con evidencia revisada o aceptada por el usuario y una (Andrés) aún pendiente.
+- Diciembre: 8 marcas confirmadas por el responsable, incluyendo Carlos Ramos 46:53 y Carlos Frías 54:12 como atletas distintos.
 - Estado diciembre: se distingue `evidence_reviewed` de `declared_pending_evidence`; el reto todavía no está cerrado oficialmente.
 - No se importaron capturas originales, no disponibles en el ZIP.
 - No se actualizaron las tablas `ttrail_challenge_entries` de 2027 porque exigen vinculación a identidades Supabase Auth.
@@ -35,11 +35,11 @@ Destino en Supabase: `public.ttrail_historical_results`.
 - Coral: el usuario acepta 44:28; captura del reloj muestra 9,82 km y 44:29,8. Excepción explícita (no validar automáticamente por distancia).
 - Maribel Téllez, alias Mariquilla Power: 10,01 km, 51:13 de tiempo en movimiento.
 - Maxi Roccia: captura con vuelta de 10 km y mejor registro de 50:56.
-- Carlos Frías (no Ramos): captura Strava 10,27 km, 54:12 de tiempo en movimiento, Soria. Sustituye la antigua fila «Carlos Ramos, 46:53». La marca 46:53 se conserva únicamente como antecedente no atribuido, no como resultado verificado.
-- Andrés Martín: 45:20 continúa pendiente de evidencia.
+- Carlos Frías: captura Strava 10,27 km, 54:12 en movimiento, Soria. Carlos Ramos: 46:53, confirmado aparte por el responsable del club. Son dos atletas distintos.
+- Andrés Martín: 45:20 confirmado expresamente por el responsable del club, aunque no hay captura.
 - Diciembre sigue pendiente de cierre oficial. Cambios del histórico 2026 no equivalen a alta de atletas en Supabase Auth.
 
 ## Confirmación final del responsable del club
-El responsable confirma expresamente «todos confirmados» el 01/01/2027. Se marcan los siete resultados existentes de diciembre como `admin_confirmed` en Supabase, incluida la marca de Andrés Martín (45:20), que carecía de captura. Noviembre mantiene sus nueve resultados `official_chat`.
-La marca de 46:53 atribuida anteriormente a «Carlos Ramos» no se incorpora: no se conoce de forma fiable la identidad de ese tiempo y no sustituye al resultado acreditado de Carlos Frías (54:12). No inventar una octava participación.
+El responsable confirma expresamente «todos confirmados» el 01/01/2027. Se marcan los resultados existentes de diciembre como `admin_confirmed` en Supabase, incluida la marca de Andrés Martín (45:20), que carecía de captura. Noviembre mantiene sus nueve resultados `official_chat`.
+Corrección posterior expresa del responsable: Carlos Ramos sí realizó 46:53, y es persona distinta de Carlos Frías, que realizó 54:12. Se incorporan los dos resultados, para un total de ocho participantes en diciembre.
 La PR permanece sin fusionar y la web de histórico 2026 sigue usando localStorage hasta integrar su consulta con Supabase.
