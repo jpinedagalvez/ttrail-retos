@@ -38,3 +38,8 @@ Destino en Supabase: `public.ttrail_historical_results`.
 - Carlos Frías (no Ramos): captura Strava 10,27 km, 54:12 de tiempo en movimiento, Soria. Sustituye la antigua fila «Carlos Ramos, 46:53». La marca 46:53 se conserva únicamente como antecedente no atribuido, no como resultado verificado.
 - Andrés Martín: 45:20 continúa pendiente de evidencia.
 - Diciembre sigue pendiente de cierre oficial. Cambios del histórico 2026 no equivalen a alta de atletas en Supabase Auth.
+
+## Confirmación final del responsable del club
+El responsable confirma expresamente «todos confirmados» el 01/01/2027. Se marcan los siete resultados existentes de diciembre como `admin_confirmed` en Supabase, incluida la marca de Andrés Martín (45:20), que carecía de captura. Noviembre mantiene sus nueve resultados `official_chat`.
+La marca de 46:53 atribuida anteriormente a «Carlos Ramos» no se incorpora: no se conoce de forma fiable la identidad de ese tiempo y no sustituye al resultado acreditado de Carlos Frías (54:12). No inventar una octava participación.
+La PR permanece sin fusionar y la web de histórico 2026 sigue usando localStorage hasta integrar su consulta con Supabase.
