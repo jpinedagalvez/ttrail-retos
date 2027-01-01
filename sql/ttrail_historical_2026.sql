@@ -10,7 +10,7 @@ create table if not exists public.ttrail_historical_results (
  athlete_name text not null,
  sex text not null check (sex in ('H','M')),
  mark_seconds integer not null check(mark_seconds>0),
- verification_status text not null check (verification_status in ('official_chat','declared_pending_evidence','evidence_reviewed')),
+ verification_status text not null check (verification_status in ('official_chat','declared_pending_evidence','evidence_reviewed','admin_confirmed')),
  source_note text not null default '',
  created_at timestamptz not null default now(),
  unique(season,month,athlete_name)
